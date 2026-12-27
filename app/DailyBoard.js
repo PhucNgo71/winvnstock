@@ -203,10 +203,10 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
   return <main className="space-y-4 tabular-nums min-w-0">
     <div className="flex justify-between items-center flex-wrap gap-3">
       <div><h2 id="portfolio-title" className="text-2xl font-semibold tracking-tight text-[#183e33]">{holdingsMode?"My Holdings":"Dòng tiền theo phiên"}</h2>
-        <p className="text-xs sm:text-sm text-stone-600 mt-1">Phiên {date(session.date)} · CafeF · {busy?"Đang kiểm tra "+done+"/"+(setup.account.positions.length+1):"Kiểm tra "+(stamp?.toLocaleTimeString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit"})||"—")+" giờ Việt Nam"}</p>
+        <p className="text-xs sm:text-sm text-stone-600 mt-1">{holdingsMode?"Dữ liệu cuối phiên ":"Phiên "}{date(session.date)} · CafeF · {busy?"Đang kiểm tra "+done+"/"+(setup.account.positions.length+1):"Kiểm tra "+(stamp?.toLocaleTimeString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit"})||"—")+" giờ Việt Nam"}</p>
       </div>
       <div className="flex items-center gap-2 flex-wrap">
-        <button className={smallBtn} onClick={live.refresh} disabled={busy}><RefreshCw className={busy?"animate-spin":""} size={15}/>Cập nhật</button>
+        <button className={smallBtn} onClick={live.refresh} disabled={busy}><RefreshCw className={busy?"animate-spin":""} size={15}/>{holdingsMode?"Cập nhật giá đóng cửa":"Cập nhật"}</button>
         <button className={smallBtn} onClick={()=>{setEditing(!editing);setSaved(false)}} aria-expanded={editing}><Settings2 size={16}/>Số dư &amp; giới hạn</button>
       </div>
     </div>
@@ -214,7 +214,7 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
     {editing?<DailyAccount setup={setup} onChange={update} onClose={()=>setEditing(false)}/>:
       !setup.configured?<section className={tile+" flex flex-wrap gap-4 justify-between items-center"}>
         <div className="max-w-xl"><h3 className="font-semibold text-[#183e33]">{setup.report?"Đã đọc danh mục tháng · Chưa xác nhận số dư":"Theo dõi danh mục trên thiết bị này"}</h3>
-          <p className="text-sm text-stone-600 mt-1">{setup.report?"Xác nhận số dư và phần giữ phòng thủ để mở gợi ý theo lô.":"Mở bản sao WinVNstock để khôi phục số dư và báo cáo tháng. Chỉ các mã chứng khoán được gửi đi khi tra giá."}</p>
+          <p className="text-sm text-stone-600 mt-1">{setup.report?"Xác nhận số dư và phần giữ phòng thủ để mở gợi ý theo lô.":"Trình duyệt này chưa có số dư. Chọn tệp WinVNstock-theo-doi.json từ máy của bạn. Nếu đổi thiết bị, hãy xuất bản sao từ mục Số dư & giới hạn trên máy cũ. Khi tra giá, ứng dụng chỉ gửi mã chứng khoán."}</p>
         </div>
         {setup.report&&<button onClick={()=>setEditing(true)} className={smallBtn}>Thiết lập số dư</button>}
         <OpenButton onChange={update}/>

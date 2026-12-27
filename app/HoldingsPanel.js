@@ -1,7 +1,8 @@
 "use client";
 import {useState} from "react";
 import {ArrowUpRight, ChartNoAxesCombined} from "lucide-react";
-import {portfolioView} from "./holdings.mjs";
+import {useIntraday} from "./useIntraday";
+import LivePanel from "./LivePanel";
 import {saveSetup} from "./useDaily";
 import {dailyPlan} from "./recommendations.mjs";
 import DailyPlan,{actionLabel} from "./DailyPlan";
@@ -47,7 +48,8 @@ function DataCell({label,children,className=""}) {
 export default function HoldingsPanel({board,setup,open,edit,update,onSell,CloseDialog,busy,session}) {
   const [closing,setClosing]=useState(null);
   const [error,setError]=useState("");
-  const book=portfolioView(board);
+  const feed=useIntraday(board,busy);
+  const book=feed.view.book;
   const plan=dailyPlan(board,busy);
   const advice=new Map(plan.rows.map(item=>[item.symbol,item]));
   const viewAdvice=symbol=>{
@@ -82,7 +84,7 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
       <section className="min-w-0 rounded-2xl bg-[#183e33] text-white p-5 sm:col-span-2 xl:col-span-1">
         <div className="flex items-center justify-between gap-2 text-sm">
-          <h3>Tổng tài sản{book.partial?" tạm tính":""}</h3>
+          <h3>Tổng tài sản{book.partial||!feed.view.reliable?" tạm tính":""}</h3>
           <span className="text-[#f3dda4] bg-white/10 px-2 py-1 text-xs rounded-md">{book.rows.length} mã</span>
         </div>
         <strong className="block text-2xl tracking-tight font-semibold my-2">{money(book.nav)}</strong>
@@ -94,29 +96,29 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
         <p className="text-xs text-stone-600 leading-5"><b className={tone(book.gainPct)}>{change(book.gainPct)}</b> · Vốn {money(book.cost)}</p>
       </section>
       <section className={card}>
-        <h3 className="text-sm text-stone-600">Lãi lỗ trong phiên{covered.length<book.rows.length?" · "+covered.length+"/"+book.rows.length+" mã":""}</h3>
+        <h3 className="text-sm text-stone-600">Lãi lỗ phiên {day(feed.view.clock.date).slice(0,5)}{covered.length<book.rows.length?" · "+covered.length+"/"+book.rows.length+" mã":""}</h3>
         <strong className={"block text-2xl tracking-tight font-semibold my-2 "+tone(subtotal)}>{covered.length?signed(book.dayGain??subtotal):"—"}</strong>
-        <p className="text-xs text-stone-600 leading-5">{covered.length<book.rows.length?"Chỉ cộng các mã có đủ giá đóng cửa và giá tham chiếu.":"So với giá tham chiếu, theo số lượng đang giữ."}</p>
+        <p className="text-xs text-stone-600 leading-5">{covered.length<book.rows.length?"Chỉ cộng các mã có giá đúng phiên và giá tham chiếu.":"So với giá tham chiếu, theo số lượng đang giữ."}</p>
       </section>
     </div>
-    {!!delayed.length&&!busy&&<p role="status" className="text-amber-900 bg-amber-50 border border-amber-200 px-4 py-3 rounded-xl text-sm">
-      {delayed.map(r=>r.symbol+" · "+(r.last?"giá ngày "+day(r.last.date):"thiếu giá")+" ("+r.issue.toLowerCase()+")").join(". ")}.
-      {" "}{book.nav==null?"Chưa đủ giá để tính tổng tài sản và tỷ trọng.":"Tỷ trọng và lãi lỗ lũy kế dùng giá gần nhất. Các mã này chưa tính vào lãi lỗ trong phiên."}
+    {!!delayed.length&&!busy&&<p role="status" className="text-amber-900 bg-amber-50 border border-amber-200 px-4 py-2.5 rounded-xl text-xs">
+      {delayed.map(r=>r.symbol+" · "+(r.last?"giá ngày "+day(r.last.date):"thiếu giá")).join(", ")}.
+      {" "}{book.nav==null?"Chưa đủ giá để tính tổng tài sản và tỷ trọng.":"Dùng giá gần nhất để tính tài sản. Các mã này chưa tính vào lãi lỗ phiên."}
     </p>}
+    <LivePanel feed={feed} board={board}/>
     {!!missing.length&&<p className="text-sm text-amber-900">Chưa có giá vốn cho {missing.map(r=>r.symbol).join(", ")}. <button className="underline" onClick={edit}>Bổ sung giá vốn</button></p>}
-    <DailyPlan board={board} plan={plan} open={open} busy={busy} session={session}/>
     <Allocation book={book} open={open}/>
     <section className="min-w-0 rounded-2xl border border-stone-300/70 bg-[#fffdf8] overflow-hidden">
       <div className="flex flex-wrap gap-2 items-center justify-between px-4 py-4">
         <div><h3 className="font-semibold text-[#183e33]">Danh mục đang nắm giữ</h3>
-          <p className="text-xs text-stone-600 mt-1">Chọn mã để xem biểu đồ trong Theo phiên. Đơn vị tiền là đồng.</p></div>
+          <p className="text-xs text-stone-600 mt-1">Dùng giá khớp gần nhất hoặc giá đóng cửa khi thiếu dữ liệu. Cột kế hoạch theo phiên chốt {day(session.date)}. Đơn vị tiền là đồng.</p></div>
         <button onClick={edit} className="text-sm text-[#183e33] font-medium underline underline-offset-4">Thêm hoặc sửa vị thế</button>
       </div>
       {book.rows.length===0?<p className="text-sm text-stone-500 px-4 pb-5">Chưa có mã nào đang nắm giữ.</p>:
       <div className="overflow-x-auto">
         <table className="block lg:table w-full text-sm lg:whitespace-nowrap">
           <thead className="hidden lg:table-header-group bg-stone-100 text-xs text-stone-600">
-            <tr>{["Mã / ngày giá","Số lượng","Giá vốn","Thị giá","Giá trị","Tỷ trọng","Lãi lỗ phiên","Lãi lỗ tạm tính","Khuyến nghị","Sổ bán"].map((h,i)=>
+            <tr>{["Mã / ngày giá","Số lượng","Giá vốn","Thị giá","Giá trị","Tỷ trọng","Lãi lỗ phiên","Lãi lỗ tạm tính","Kế hoạch cuối phiên","Sổ bán"].map((h,i)=>
               <th key={h} className={"px-3 py-3 font-medium "+(i?"text-right":"text-left")}>{h}</th>)}</tr>
           </thead>
           <tbody className="block lg:table-row-group">{book.rows.map(r=>
@@ -137,7 +139,7 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
               <DataCell label="Lãi lỗ tạm tính" className={tone(r.gain)}>
                 {r.gain==null?"—":(r.gain>0?"+":"")+number(r.gain)}<span className="block text-xs">{change(r.gainPct)}</span>
               </DataCell>
-              <DataCell label="Khuyến nghị">
+              <DataCell label="Kế hoạch cuối phiên">
                 {plan.ready?<button type="button" aria-label={"Khuyến nghị "+r.symbol} onClick={()=>viewAdvice(r.symbol)}
                   className={"text-xs font-semibold underline underline-offset-4 "+tone(advice.get(r.symbol).action==="BUY"?1:advice.get(r.symbol).action==="SELL"?-1:0)}>
                   {actionLabel(advice.get(r.symbol))}<span className="block pt-1">{pct(advice.get(r.symbol).afterPct)}</span>
@@ -152,7 +154,8 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
         </table>
       </div>}
     </section>
+    <DailyPlan board={board} plan={plan} open={open} busy={busy} session={session}/>
     <p className="flex gap-2 text-xs text-stone-600 leading-5"><ChartNoAxesCombined size={16} className="shrink-0"/>
-      Hai mục cập nhật cùng giá đóng cửa sau 16h Việt Nam khi mở trang và kiểm tra mỗi 15 phút khi trang hiển thị. Lãi lỗ tạm tính theo giá vốn bình quân, chưa trừ chi phí bán. Cập nhật số dư sau giao dịch hoặc chia quyền.</p>
+      Kế hoạch cuối phiên đồng bộ với Theo phiên sau 16h Việt Nam, kiểm tra mỗi 15 phút khi trang hiển thị. Lãi lỗ tạm tính theo giá vốn bình quân, chưa trừ chi phí bán. Cập nhật số dư sau giao dịch hoặc chia quyền.</p>
   </>;
 }

@@ -10,7 +10,7 @@ const holidays = new Set([
   "2027-04-30","2027-05-03","2027-07-27","2027-09-02","2027-09-03","2027-11-24"
 ])
 const dateKey = date => date.toISOString().slice(0,10)
-const openDay = d => ![0,6].includes(d.getUTCDay()) && !holidays.has(dateKey(d))
+export const openDay = d => ![0,6].includes(d.getUTCDay()) && !holidays.has(dateKey(d))
 // HNX to HOSE transfer. Several feeds carried forward an indicative price on both days.
 const isSession = (symbol,date) => openDay(new Date(date)) &&
   !(symbol==="MBS" && date >= "2026-12-24" && date < "2026-12-28")

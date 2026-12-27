@@ -1129,7 +1129,7 @@ function FlowView() {
 // ROOT APP
 // ============================================================================
 export default function StockTrackerApp() {
-  const [tab, setTab] = useState("daily");
+  const [tab, setTab] = useState("holdings");
   const [holdings, setHoldings] = useLedgerList("ledger-holdings", []);
   const [watchlist, setWatchlist] = useLedgerList("ledger-watchlist", ["MWG", "ACB", "DGC"]);
   const [soldPositions, setSoldPositions] = useLedgerList("ledger-sold", []);
