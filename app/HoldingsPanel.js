@@ -3,6 +3,8 @@ import {useState} from "react";
 import {ArrowUpRight, ChartNoAxesCombined} from "lucide-react";
 import {portfolioView} from "./holdings.mjs";
 import {saveSetup} from "./useDaily";
+import {dailyPlan} from "./recommendations.mjs";
+import DailyPlan,{actionLabel} from "./DailyPlan";
 
 const number = (v,digits=0) => Number.isFinite(v) ? v.toLocaleString("vi-VN",{maximumFractionDigits:digits}) : "—";
 const money = v => Number.isFinite(v) ? number(v)+" đ" : "—";
@@ -42,10 +44,19 @@ function DataCell({label,children,className=""}) {
   </td>;
 }
 
-export default function HoldingsPanel({board,setup,open,edit,update,onSell,CloseDialog,busy}) {
+export default function HoldingsPanel({board,setup,open,edit,update,onSell,CloseDialog,busy,session}) {
   const [closing,setClosing]=useState(null);
   const [error,setError]=useState("");
   const book=portfolioView(board);
+  const plan=dailyPlan(board,busy);
+  const advice=new Map(plan.rows.map(item=>[item.symbol,item]));
+  const viewAdvice=symbol=>{
+    const details=document.getElementById("advice-"+symbol);
+    if(!details)return;
+    details.open=true;
+    details.querySelector("summary")?.focus({preventScroll:true});
+    details.scrollIntoView({block:"start"});
+  };
   const delayed=book.rows.filter(r=>r.issue);
   const covered=book.rows.filter(r=>r.dayGain!=null);
   const subtotal=covered.reduce((n,r)=>n+r.dayGain,0);
@@ -93,6 +104,7 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
       {" "}{book.nav==null?"Chưa đủ giá để tính tổng tài sản và tỷ trọng.":"Tỷ trọng và lãi lỗ lũy kế dùng giá gần nhất. Các mã này chưa tính vào lãi lỗ trong phiên."}
     </p>}
     {!!missing.length&&<p className="text-sm text-amber-900">Chưa có giá vốn cho {missing.map(r=>r.symbol).join(", ")}. <button className="underline" onClick={edit}>Bổ sung giá vốn</button></p>}
+    <DailyPlan board={board} plan={plan} open={open} busy={busy} session={session}/>
     <Allocation book={book} open={open}/>
     <section className="min-w-0 rounded-2xl border border-stone-300/70 bg-[#fffdf8] overflow-hidden">
       <div className="flex flex-wrap gap-2 items-center justify-between px-4 py-4">
@@ -104,7 +116,7 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
       <div className="overflow-x-auto">
         <table className="block lg:table w-full text-sm lg:whitespace-nowrap">
           <thead className="hidden lg:table-header-group bg-stone-100 text-xs text-stone-600">
-            <tr>{["Mã / ngày giá","Số lượng","Giá vốn","Thị giá","Giá trị","Tỷ trọng","Lãi lỗ phiên","Lãi lỗ tạm tính","Sổ bán"].map((h,i)=>
+            <tr>{["Mã / ngày giá","Số lượng","Giá vốn","Thị giá","Giá trị","Tỷ trọng","Lãi lỗ phiên","Lãi lỗ tạm tính","Khuyến nghị","Sổ bán"].map((h,i)=>
               <th key={h} className={"px-3 py-3 font-medium "+(i?"text-right":"text-left")}>{h}</th>)}</tr>
           </thead>
           <tbody className="block lg:table-row-group">{book.rows.map(r=>
@@ -125,7 +137,13 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
               <DataCell label="Lãi lỗ tạm tính" className={tone(r.gain)}>
                 {r.gain==null?"—":(r.gain>0?"+":"")+number(r.gain)}<span className="block text-xs">{change(r.gainPct)}</span>
               </DataCell>
-              <td className="text-right self-center lg:px-3 lg:py-3">
+              <DataCell label="Khuyến nghị">
+                {plan.ready?<button type="button" aria-label={"Khuyến nghị "+r.symbol} onClick={()=>viewAdvice(r.symbol)}
+                  className={"text-xs font-semibold underline underline-offset-4 "+tone(advice.get(r.symbol).action==="BUY"?1:advice.get(r.symbol).action==="SELL"?-1:0)}>
+                  {actionLabel(advice.get(r.symbol))}<span className="block pt-1">{percent(advice.get(r.symbol).afterPct)}</span>
+                </button>:"—"}
+              </DataCell>
+              <td className="text-right self-center max-lg:col-span-3 lg:px-3 lg:py-3">
                 {r.cost!=null?<button className="text-xs text-stone-600 underline underline-offset-4" aria-label={"Ghi nhận đã bán "+r.symbol}
                   onClick={()=>{setError("");setClosing({...r,stock:{price:r.price??""}})}}>Ghi đã bán</button>:<button onClick={edit} className="underline text-xs">Sửa</button>}
               </td>

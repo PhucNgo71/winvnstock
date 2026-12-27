@@ -118,7 +118,9 @@ export function inspect(snapshot,symbol,session) {
   const ma20=avg(bars,20), ma50=avg(bars,50)
   const vol20=avg(bars,20,"volume",1)
   const ratio=vol20 ? last.volume/vol20 : null
-  const liquid=vol20 && avg(bars,5,"volume")>=.9*vol20
+  const prior20=avg(bars,20,"volume",5)
+  const volume5Ratio=prior20 ? avg(bars,5,"volume")/prior20 : null
+  const liquid=volume5Ratio!=null && volume5Ratio>=.9
   const five=bars.slice(-5)
   const net5=five.length===5&&five.every(b=>Number.isFinite(b.foreign)) ? sum(five,b=>b.foreign) : null
   const ret20=bars.length>20 ? 100*(last.adjusted/bars.at(-21).adjusted-1) : null
@@ -136,7 +138,7 @@ export function inspect(snapshot,symbol,session) {
   else if(!ma50) issue="Chưa đủ 50 phiên"
   else if(!continuous(bars,symbol)) issue="Thiếu ngày trong chuỗi 50 phiên"
   else if(Math.abs(change)>22) issue="Cần kiểm tra điều chỉnh giá"
-  return {symbol,bars,last,ma20,ma50,ratio,liquid,above,up,weak,net5,ret20,change,issue}
+  return {symbol,bars,last,ma20,ma50,ratio,volume5Ratio,liquid,above,up,weak,net5,ret20,change,issue}
 }
 
 export function buildBoard(account, feed, session, configured=true) {
@@ -149,8 +151,10 @@ export function buildBoard(account, feed, session, configured=true) {
     const strength = rs!=null && rs>0
     const fund=trackingFunds.includes(p.symbol)
     const flowOK = r.net5!=null && r.net5>0
+    const flowMissing = !fund && r.net5==null
+    const exit = !!r.weak && (fund || r.net5<0)
     const confirm = r.above && r.last.adjusted>r.ma50 && (fund||strength) && r.liquid && (fund||flowOK)
-    return {...r,...p,rs,fund,flowOK,confirm,price:r.last?.close,amount:r.last?.close*p.quantity||0}
+    return {...r,...p,rs,fund,flowOK,flowMissing,exit,confirm,price:r.last?.close,amount:r.last?.close*p.quantity||0}
   })
   const gap=rows.some(r=>r.quantity&&!r.last)
   const partial=rows.some(r=>r.quantity&&r.issue)
@@ -174,10 +178,21 @@ export function buildBoard(account, feed, session, configured=true) {
     sessionAt(Date.parse(feed[r.symbol].fetchedAt)).date>=session.date))
   const ready=!!configured && !market.issue && !gap && !unverified && budget>0
   const cap=ready ? Math.floor(Math.min(nav,room,marketPct*budget,guard*budget)) : null
-  const canBuy=ready && !partial && !riskLevel && marketPct>.10 && equity<cap
-  const grossCore=sum(rows,r=>Math.min(r.core,r.quantity)*(r.price||0))
-  const scale=grossCore>0&&ready?Math.min(1,cap/grossCore):0
-  const free=ready?Math.max(0,cap-Math.min(cap,grossCore)):0
+  const missingFlow=rows.some(r=>r.quantity&&r.flowMissing)
+  const canBuy=ready && !partial && !missingFlow && !riskLevel && marketPct>.10 && equity<cap
+  // Entry conditions are stricter than hold conditions. Absent inflow or an
+  // account-wide pause on adding risk is not, by itself, an exit signal.
+  const nameCap=r=>budget*(r.fund ? .1 : .05)
+  const reserve=r=>{
+    const qty=marketPct===.10||r.exit ? Math.min(r.core,r.quantity) : r.quantity
+    return Math.min(nameCap(r),qty*(r.price||0))
+  }
+  // Keep an unavailable symbol's usual allocation. Do not reassign its
+  // untradeable excess as extra sell orders on the remaining symbols.
+  const capacity=ready?cap:0
+  const gross=sum(rows,reserve)
+  const scale=gross>0?Math.min(1,capacity/gross):1
+  const free=Math.max(0,capacity-gross)
   const qualified=rows.filter(r=>!r.issue&&r.confirm)
   const names=qualified.length
   // Do not spend pending sale proceeds. Buy tranches compete for settled cash.
@@ -186,11 +201,12 @@ export function buildBoard(account, feed, session, configured=true) {
     const held=r.quantity
     r.currentPct=nav>0&&r.last?r.amount/nav*100:null
     r.action="WAIT"; r.actionText="Chờ"; r.units=0; r.target=null;r.targetPct=null
-    r.reason=r.issue||market.issue||(!configured?"Cần xác nhận danh mục":!ready?"Chờ xác minh giá các vị thế":"")
+    r.reason=r.issue||market.issue||(!configured?"Cần xác nhận danh mục":!ready?"Chờ xác minh giá các vị thế":
+      r.flowMissing?"Thiếu dữ liệu khối ngoại trong 5 phiên":"")
     if(r.reason)continue
-    const core=Math.min(held,r.core)*scale*r.price
+    const core=reserve(r)*scale
     const pool=names&&r.confirm&&marketPct>.10&&riskLevel===0?free/names:0
-    const maxPerName=budget*(r.fund ? .1 : .05)
+    const maxPerName=nameCap(r)
     const targetValue=Math.min(maxPerName,core+pool)
     let target=lots(targetValue/r.price+1e-8)
     if(held>target && held-target<100 && held*r.price<=targetValue)target=held
@@ -199,8 +215,13 @@ export function buildBoard(account, feed, session, configured=true) {
       r.units=lots(held-target)
       r.action=r.units?"SELL":"ODD"
       r.actionText=!r.units?"Lô lẻ":target?"Giảm":"Bán"
-      r.reason=riskLevel>=2?riskRule:r.weak?"Dưới MA20 hai phiên và dưới MA50":"Vượt phần phân bổ trong chế độ "+regime.toLowerCase()
-      if(!r.core&&!pool&&held)r.reason+=" · ngoài phần giữ phòng thủ"
+      const reasons=[]
+      if(riskLevel>=2)reasons.push(riskRule)
+      if(r.exit)reasons.push("Hai phiên dưới MA20 và giá dưới MA50"+(r.fund?"":" cùng khối ngoại bán ròng 5 phiên"))
+      if(marketPct===.10 && held>r.core)reasons.push("Vượt phần giữ phòng thủ")
+      if(held*r.price>maxPerName)reasons.push("Vượt trần từng mã")
+      if(scale<1)reasons.push("Phân bổ theo trần rủi ro toàn danh mục")
+      r.reason=reasons.join(" · ")||"Vượt tỷ trọng theo quy tắc"
       if((held-target)%100)r.reason+=" · kiểm tra lô lẻ"
     } else if (target>held && canBuy && r.confirm) {
       r.units=lots(Math.min(target-held,cashRoom/r.price,budget*(r.fund ? .05 : .025)/r.price))
@@ -208,13 +229,16 @@ export function buildBoard(account, feed, session, configured=true) {
         cashRoom=Math.max(0,cashRoom-r.units*r.price)
         r.action="BUY";r.actionText=held?"Tăng":"Mua lại"
         r.reason=r.fund?"ETF xác nhận xu hướng và thanh khoản":"Giá, thanh khoản, sức mạnh và ngoại ròng cùng xác nhận"
-      }else r.reason="Chưa đủ tiền khả dụng hoặc hạn mức cho một lô"
+      }else {
+        if(held){r.action="HOLD";r.actionText="Giữ"}
+        r.reason="Chưa đủ tiền khả dụng hoặc hạn mức cho một lô"
+      }
     } else {
       r.action=held?"HOLD":"WAIT";r.actionText=held?"Giữ":"Chờ"
       r.reason=riskLevel?riskRule:marketPct===.10?"Chưa mở mua trong chế độ phòng thủ":
-        partial?"Còn vị thế thiếu dữ liệu":!r.confirm?"Chưa đủ điều kiện mua lại":equity>=cap?"Đã hết hạn mức cổ phiếu":"Đúng tỷ trọng hoặc dưới một lô"
+        partial||missingFlow?"Còn vị thế thiếu dữ liệu":!r.confirm?"Chưa đủ điều kiện mua lại":equity>=cap?"Đã hết hạn mức cổ phiếu":"Đúng tỷ trọng hoặc dưới một lô"
     }
   }
-  return {rows,market,equity,nav,cash:account.cash,loss,limit,riskRule,riskLevel,regime,marketPct,partial,ready,canBuy,cap,budget,
+  return {rows,market,equity,nav,cash:account.cash,available:account.available,missingFlow,loss,limit,riskRule,riskLevel,regime,marketPct,partial,ready,canBuy,cap,budget,
     sell:sum(rows,r=>r.action==="SELL"?r.units*r.price:0),buy:sum(rows,r=>r.action==="BUY"?r.units*r.price:0)}
 }

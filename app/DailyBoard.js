@@ -55,7 +55,7 @@ function Summary({board:b,setup,session}) {
 }
 
 function AlertSummary({board:b,configured,busy}){
-  const waiting=b.rows.filter(r=>r.issue);
+  const waiting=b.rows.filter(r=>r.issue||r.flowMissing);
   const sells=b.rows.filter(r=>r.action==="SELL"),buys=b.rows.filter(r=>r.action==="BUY");
   const volume=arr=>arr.map(r=>r.symbol+" "+fmt(r.units,0)).join(" · ");
   return <section aria-live="polite" className={tile+" space-y-2 text-sm leading-6"}>
@@ -70,10 +70,10 @@ function AlertSummary({board:b,configured,busy}){
         {sells.length>0&&<p><strong className="text-rose-800">Cân nhắc giảm {money(b.sell)}</strong> · {volume(sells)}</p>}
         {b.equity-b.sell>b.cap&&<p className="text-amber-900">Sau phần giảm trên, cổ phiếu và ETF vẫn còn khoảng {money(b.equity-b.sell)}, vượt trần {money(b.cap)}. Kiểm tra các mã chờ giá và lô lẻ trước khi quyết định.</p>}
         {buys.length>0?<p><strong className="text-emerald-800">Cân nhắc mua {money(b.buy)}</strong> · {volume(buys)}</p>:
-          <p><b>Chưa mở mua.</b> {b.regime==="Phòng thủ"?"Chờ chỉ số vượt MA20 hai phiên và thanh khoản xác nhận.":b.partial?"Đợi đủ giá các vị thế.":b.riskLevel?"Đã chạm ngưỡng quản trị rủi ro.":b.equity>=b.cap?"Tỷ trọng đã chạm trần.":!b.canBuy||!b.rows.some(r=>r.confirm)?"Chưa đủ tín hiệu kết hợp.":"Kiểm tra tiền khả dụng và hạn mức từng lô."}</p>}
+          <p><b>Chưa mở mua.</b> {b.regime==="Phòng thủ"?"Chờ chỉ số vượt MA20 hai phiên và thanh khoản xác nhận.":b.partial||b.missingFlow?"Đợi đủ giá và dòng tiền các vị thế.":b.riskLevel?"Đã chạm ngưỡng quản trị rủi ro.":b.equity>=b.cap?"Tỷ trọng đã chạm trần.":!b.canBuy||!b.rows.some(r=>r.confirm)?"Chưa đủ tín hiệu kết hợp.":"Kiểm tra tiền khả dụng và hạn mức từng lô."}</p>}
         {!sells.length&&!buys.length&&<p>Chưa có đề xuất thay đổi theo lô chẵn.</p>}
       </>}
-      {waiting.length>0&&<p className="text-amber-900">Tạm dừng từng mã · {waiting.map(r=>r.symbol+" ("+date(r.last?.date)+")").join(", ")}. {b.partial?"Có vị thế thiếu dữ liệu, tạm khóa mua mới.":""}</p>}
+      {waiting.length>0&&<p className="text-amber-900">Tạm dừng từng mã · {waiting.map(r=>r.symbol+" ("+(r.issue?date(r.last?.date):"thiếu ngoại ròng")+")").join(", ")}. {b.partial||b.missingFlow?"Có vị thế thiếu dữ liệu, tạm khóa mua mới.":""}</p>}
       {b.ready&&<p className="text-xs text-stone-500">Số lượng tham khảo làm tròn theo lô 100. Giá trị trước phí, thuế và trượt giá. Không tính tiền bán dự kiến vào sức mua.</p>}
     </>}
   </section>;
@@ -101,7 +101,7 @@ function SignalTable({board:b,selected,pick,busy}){
             </button></td>
             <td className="px-3"><span className={"inline-flex gap-1 items-center text-xs font-medium px-2 py-1.5 rounded-lg "+tones[status]}>
               {status==="SELL"?<ArrowDownRight size={13}/>:status==="BUY"?<ArrowUpRight size={13}/>:null}
-              {busy?"Đang tải":r.issue?"Chờ giá":r.actionText}{!busy&&r.units>0?" "+fmt(r.units):""}</span>
+              {busy?"Đang tải":r.issue?"Chờ giá":r.flowMissing?"Chờ dòng tiền":r.actionText}{!busy&&r.units>0?" "+fmt(r.units):""}</span>
             </td>
             <td className="px-3">{fmt(r.price)}<span className={"block text-xs "+color(r.change)}>{signed(r.change,"%")}</span></td>
             <td className="px-3">{pct(r.currentPct)} <span className="text-stone-400">→</span> <strong>{busy?"—":pct(r.targetPct)}</strong></td>
@@ -155,7 +155,8 @@ function Rules({budget}){
       <div className="space-y-2">
         <h4 className="font-semibold">Tỷ trọng theo xu hướng</h4>
         <p>Phòng thủ tối đa 10% ngân sách. Giảm phần vượt số lượng phòng thủ hoặc trần từng mã. Hồi phục tối đa 15% khi VN-Index đóng trên MA20 hai phiên và thanh khoản xác nhận. Nâng trần lên 20% nếu MA20 tăng so với 5 phiên trước và nằm trên MA50. Đây là trần trước khi áp dụng giới hạn rủi ro bên dưới.</p>
-        <p>Khi được mua, phần ngân sách còn lại sau vị thế phòng thủ chia đều cho các mã đạt tiêu chí. Trần mỗi cổ phiếu là 5%, mỗi ETF theo dõi là 10%. Mỗi lần cân nhắc mua tối đa 2,5% hoặc 5% tương ứng, theo thứ tự danh mục. Dự phòng 0,5% chi phí mua.</p>
+        <p>Khi thị trường hồi phục hoặc tăng, giữ vị thế trong giới hạn. Giảm về phần phòng thủ khi giá dưới MA20 hai phiên, dưới MA50 và khối ngoại bán ròng 5 phiên. ETF chỉ cần điều kiện giá để giảm. Nếu tổng vượt trần, thu nhỏ theo tỷ lệ.</p>
+        <p>Phần còn lại chia đều cho mã đủ điều kiện. Trần mỗi cổ phiếu là 5%, mỗi ETF theo dõi là 10% ngân sách. Mỗi lần cân nhắc mua tối đa 2,5% hoặc 5% tương ứng, theo thứ tự danh mục. Dự phòng 0,5% chi phí mua. So sánh khối lượng bình quân 5 phiên với 20 phiên ngay trước nhóm này.</p>
         <p>ETF chỉ số theo dõi không bắt buộc vượt VN-Index hoặc có ngoại mua ròng. Xem các điều kiện bên cạnh biểu đồ. Cảnh báo là gợi ý theo quy tắc, chưa được kiểm định khả năng sinh lời.</p>
       </div>
       <div className="space-y-2">
@@ -220,9 +221,8 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
       </section>:saved&&<p role="status" className="text-sm text-emerald-800">Đã lưu trên trình duyệt này. Báo cáo tháng vẫn là ảnh chụp theo thời điểm.</p>}
     {errors>0&&!busy&&<p role="alert" className="text-sm text-amber-900">Chưa tải được {errors} chuỗi giá. Nếu có, bản lưu cũ chỉ dùng để xem. Bấm Cập nhật để thử lại.</p>}
     {!busy&&Object.values(feed).some(s=>s?.fromCache)&&<p className="text-xs text-stone-600">Có dùng giá đóng cửa CafeF {Object.values(feed).some(s=>s?.imported)?"từ bản sao riêng":"đã lưu"} cho phiên này. Bấm Cập nhật để kiểm tra lại nguồn.</p>}
-    {holdingsMode ? (setup.configured?
-      <HoldingsPanel board={board} busy={busy} setup={setup} open={open} edit={edit} update={update}
-        onSell={onSell} CloseDialog={CloseDialog}/>:
+    {holdingsMode ? (setup.configured?<><HoldingsPanel board={board} session={session} busy={busy} setup={setup} open={open} edit={edit} update={update}
+        onSell={onSell} CloseDialog={CloseDialog}/><Rules budget={board.budget}/></>:
       legacy && <details className={tile}><summary className="cursor-pointer">Sổ thủ công cũ · Chưa đồng bộ, giá có thể là dữ liệu mẫu</summary>{legacy}</details>
     ) : <>
     {setup.configured&&<Summary board={board} setup={setup} session={session}/>}
