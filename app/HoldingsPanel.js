@@ -29,7 +29,7 @@ function Positions({book,plan,session,select,viewAdvice,edit}){
         <tbody>{rows.map(r=>{
           const item=plan.rows.find(p=>p.symbol===r.symbol)
           const color=swatch(plan.rows.indexOf(item))
-          const status=r.status||r.issue
+          const status=r.issue||(r.quote?r.status:"")
           return <tr key={r.symbol} onClick={()=>select(r.symbol)}>
             <th scope="row">
               <button type="button" aria-label={"Chi tiết "+r.symbol} aria-haspopup="dialog">

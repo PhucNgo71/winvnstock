@@ -1,6 +1,7 @@
 import { fetchLive, validSymbols } from "../../quoteSource.mjs";
 
 export const runtime = "nodejs";
+export const preferredRegion = "sin1";
 export const maxDuration = 15;
 
 const limit = 1024;

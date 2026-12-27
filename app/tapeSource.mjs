@@ -129,7 +129,7 @@ async function post(path, payload, signal) {
 
 export async function fetchTape(symbol, requestSignal) {
   if (!validSymbol(symbol)) throw Error("Mã chứng khoán không hợp lệ.");
-  const timeout = AbortSignal.timeout(5000);
+  const timeout = AbortSignal.timeout(9500);
   const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
   const [chart, trades] = await Promise.all([
     post("chart/OHLCChart/gap-chart", {

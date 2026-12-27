@@ -71,7 +71,7 @@ async function load(path, symbols, signal) {
 
 export async function fetchLive(symbols) {
   if (!validSymbols(symbols)) throw Error("Danh sách mã không hợp lệ.");
-  const signal = AbortSignal.timeout(7000);
+  const signal = AbortSignal.timeout(9000);
   const [quotes, index] = await Promise.all([
     load("symbols/getList", symbols, signal).then(rows => normalizeQuotes(rows, symbols)).catch(() => []),
     load("marketIndex/getList", [INDEX], signal).then(normalizeIndex).catch(() => null),

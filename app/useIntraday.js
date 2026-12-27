@@ -11,14 +11,16 @@ export function useMarketFeed(key,tape=false,serverOffset=0) {
   useEffect(()=>{if(tape)offset.current=serverOffset},[tape,serverOffset])
   useEffect(()=>{
     if(!key)return
-    let request,stopped=false,next=0,phase=""
+    let request,stopped=false,next=0,phase="",misses=0
     const run=async()=>{
       if(stopped||document.hidden||request)return
       const time=Date.now()+offset.current
       const c=marketClock(time)
       tick(time)
       const windowKey=c.date+c.phase
-      if(windowKey===phase&&(!c.poll||time<next-250)) return
+      if(windowKey!==phase)misses=0
+      const retry=!c.poll&&misses>0&&misses<=2
+      if(windowKey===phase&&(!(c.poll||retry)||time<next-250)) return
       phase=windowKey
       next=time+(tape?30000:15000)
       const controller=new AbortController()
@@ -41,10 +43,19 @@ export function useMarketFeed(key,tape=false,serverOffset=0) {
             next+=nextOffset-offset.current
             offset.current=nextOffset
           }
+          // Off-hours the normal poll is paused. Retry incomplete responses
+          // twice, then leave the manual refresh available.
+          const partial=tape ? !data.bars?.length||!data.tape : !data.index||!data.quotes.length
+          misses=partial?misses+1:0
+          if(partial&&!c.poll)next=Date.now()+offset.current+5000*misses
           setState({key,busy:false,data,error:false,paused:false})
         }
       }catch{
-        if(!stopped&&request===controller)setState(old=>({...old,busy:false,error:true,paused:true}))
+        if(!stopped&&request===controller){
+          misses++
+          if(!c.poll)next=Date.now()+offset.current+5000*misses
+          setState(old=>({...old,busy:false,error:true,paused:true}))
+        }
       }finally{
         clearTimeout(timeout)
         if(!stopped&&request===controller){request=null;tick(Date.now()+offset.current)}

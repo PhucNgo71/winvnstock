@@ -40,7 +40,7 @@ export function QuoteDetail({row,feed,market,intraday,close,open,record,advice})
         ["Giá trị khớp",row.quote?.value!=null?fmt(row.quote.value/1e9,2)+" tỷ":"—"],
         ["Ngoại ròng · Vietcap",row.quote?.foreign!=null?flow(row.quote.foreign)+" tỷ":"—"]
       ].map(([k,v])=><div key={k}>{k}<b>{v}</b></div>)}</div>
-      {row.status&&<p className="wn-warn">{row.status} · Kiểm tra ngày dữ liệu trước khi so sánh.</p>}
+      {row.status&&<p className="wn-warn">{feed.error?"Đang dùng giá đã lưu":row.status} · Kiểm tra ngày dữ liệu trước khi so sánh.</p>}
       <div className="wn-switch wn-chart-switch" role="group" aria-label="Khung biểu đồ">
         <button aria-pressed={!minute} onClick={()=>showMinute(false)}>Dòng tiền theo ngày</button>
         <button aria-pressed={minute} onClick={()=>showMinute(true)}>Trong phiên · 1 phút</button>

@@ -103,7 +103,7 @@ function RecentTrades({tape,late}) {
 
 export default function LiveChart({symbol,data,busy,error,reference,now,active,expectedDate}) {
   if(!data || data.symbol!==symbol)return <p role="status" className="text-sm text-stone-600">
-    {busy?"Đang tải biểu đồ "+symbol+"…":"Chưa có dữ liệu từng phút cho "+symbol+"."}
+    {busy?"Đang tải biểu đồ "+symbol+"…":error?"Chưa kết nối được với Vietcap. Chọn nút tải lại phía trên để thử lại.":"Chưa có dữ liệu từng phút cho "+symbol+"."}
   </p>;
   const {date,bars,tape,markers=[]}=data;
   const latest=markers.at(-1);
