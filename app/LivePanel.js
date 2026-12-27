@@ -13,8 +13,8 @@ const time=t=>t?new Date(t+7*3600000).toISOString().slice(11,19):"—"
 const flow=v=>!Number.isFinite(v)?"—":Math.abs(v)>0&&Math.abs(v)<1e7?(v>0?"+":"−")+"<0,01":signed(v/1e9)
 const button="inline-flex gap-2 items-center text-xs font-medium rounded-lg border border-stone-300 px-3 py-2 bg-white hover:bg-stone-50 disabled:opacity-60"
 
-function Detail({row,clock,close}) {
-  const tape=useMarketFeed(row.symbol,true)
+function Detail({row,clock,now,serverOffset,close}) {
+  const tape=useMarketFeed(row.symbol,true,serverOffset)
   return <div className="p-4 bg-stone-50 border-t border-stone-200">
     <div className="flex justify-end gap-2 mb-2">
       <button type="button" className={button} onClick={tape.reload} disabled={tape.busy}>
@@ -22,7 +22,7 @@ function Detail({row,clock,close}) {
       <button type="button" aria-label="Đóng biểu đồ" className={button} onClick={close}><X size={14}/></button>
     </div>
     <LiveChart symbol={row.symbol} data={tape.data} busy={tape.busy} error={tape.error}
-      reference={row.quote?.reference} now={tape.now} active={clock.active} expectedDate={clock.date}/>
+      reference={row.quote?.reference} now={now} active={clock.active} expectedDate={clock.date}/>
   </div>
 }
 
@@ -43,7 +43,7 @@ function Notice({feed,board}) {
       {v.risk&&<p className="font-semibold text-rose-800 mt-2">Mức giảm so với mốc gốc đã chạm ngưỡng {fmt(board.limit)} đ. Dừng mua và rà soát rủi ro.</p>}
       {!!v.alerts.length&&<div className="mt-2 flex flex-wrap gap-2">
         {v.alerts.map(a=><p key={a.symbol} className={"rounded-lg bg-white px-3 py-2 "+tone(a.action==="SELL"?-1:1)}>
-          <b>{a.symbol} · {a.action==="SELL"?"Cân nhắc bán":"Cân nhắc mua lại"} {fmt(a.units)} cp</b> · Còn {percent(a.after)}
+          <b>{a.symbol} · {a.action==="SELL"?"Cân nhắc bán":"Cân nhắc mua lại"} {fmt(a.units)} cp</b> · Sau điều chỉnh {percent(a.after)}
         </p>)}
       </div>}
     </div>
@@ -56,7 +56,7 @@ function Notice({feed,board}) {
 
 function Cell({label,children,className=""}){
   return <td className={"min-w-0 text-right lg:px-3 lg:py-2.5 "+className}>
-    <span className="block text-stone-500 lg:hidden text-[11px] mb-0.5">{label}</span>{children}
+    {label&&<span className="block text-stone-500 lg:hidden text-[11px] mb-0.5">{label}</span>}{children}
   </td>
 }
 function Row({row:r,clock,selected,onSelect,peak}) {
@@ -66,6 +66,9 @@ function Row({row:r,clock,selected,onSelect,peak}) {
   const a=r.alert
   const live=clock.active
   const status=r.status||(live&&(r.daily.issue||r.daily.flowMissing)?"Chờ dữ liệu":r.pending?"Chờ xác nhận":live?"Theo dõi":"Ngoài phiên")
+  const badge=<span className={"text-xs font-medium rounded-md px-2 py-1 inline-block "+(a?a.action==="SELL"?"text-rose-800 bg-rose-100":"text-emerald-800 bg-emerald-100":r.status?"text-amber-900 bg-amber-50":"text-stone-600 bg-stone-100")}>
+    {a?(a.action==="SELL"?"Bán ":"Mua ")+fmt(a.units):status}
+  </span>
   return <tr className={"grid grid-cols-3 gap-y-2 gap-x-1 px-4 py-3 lg:table-row border-t border-stone-200 "+(selected?"bg-[#eaf1ec]":"hover:bg-stone-50")}>
     <td className="lg:pl-5 lg:pr-2 lg:py-2">
       <button type="button" aria-expanded={selected} aria-label={"Biểu đồ trong phiên "+r.symbol}
@@ -75,7 +78,9 @@ function Row({row:r,clock,selected,onSelect,peak}) {
       </button>
     </td>
     <Cell label="Giá / %"><b>{fmt(q?.price)}</b><span className={"block text-xs "+tone(r.change)}>{signed(r.change,"%")}</span></Cell>
-    <Cell label="Giờ khớp">{time(q?.time)}</Cell>
+    <Cell label="Giờ khớp">{time(q?.time)}
+      {(live||r.status)&&<span className="block lg:hidden mt-0.5">{badge}</span>}
+    </Cell>
     <Cell label="GT khớp · tỷ" className="max-lg:text-left">{fmt(amount,2)}
       <span className="block text-stone-500 text-[11px]">{q?fmt(q.volume)+" cp":"—"}</span>
     </Cell>
@@ -87,11 +92,7 @@ function Row({row:r,clock,selected,onSelect,peak}) {
       </span>
     </Cell>
     <Cell label="Tỷ trọng">{r.quantity?percent(r.currentPct):"—"}</Cell>
-    <Cell label="Cảnh báo" className="max-lg:col-span-3">
-      <span className={"text-xs font-medium rounded-md px-2 py-1 inline-block "+(a?a.action==="SELL"?"text-rose-800 bg-rose-100":"text-emerald-800 bg-emerald-100":r.status?"text-amber-900 bg-amber-50":"text-stone-600 bg-stone-100")}>
-        {a?(a.action==="SELL"?"Bán ":"Mua ")+fmt(a.units):status}
-      </span>
-    </Cell>
+    <Cell className="max-lg:hidden">{badge}</Cell>
   </tr>
 }
 
@@ -120,7 +121,7 @@ export default function LivePanel({feed,board}){
       </div>
       <div className="flex items-center gap-3">
         <span className="text-xs text-stone-600 text-right">{clock.poll?"Tự kiểm tra 15 giây":"Giá phiên gần nhất"}
-          <span className="block mt-1">{data?"Lần tải "+time(data.asOf):"Giờ Việt Nam"}</span>
+          <span className="block mt-1">{data?"Máy chủ "+time(data.asOf):"Giờ Việt Nam"}</span>
         </span>
         <button type="button" className={button} disabled={busy} onClick={feed.reload}><RefreshCw size={14} className={busy?"animate-spin":""}/>Tải giá</button>
       </div>
@@ -135,11 +136,11 @@ export default function LivePanel({feed,board}){
         <tbody className="block lg:table-row-group">{rows.map(r=><Row key={r.symbol} row={r} clock={clock}
           selected={r===chosen} peak={peak} onSelect={()=>{
             pick(chosen===r?"":r.symbol)
-            if(chosen!==r)requestAnimationFrame(()=>document.getElementById("intraday-chart")?.scrollIntoView({block:"nearest"}))
+            if(chosen!==r)requestAnimationFrame(()=>document.getElementById("intraday-chart")?.scrollIntoView({block:"start"}))
           }}/>)}</tbody>
       </table>
     </div>
-    {chosen&&<div id="intraday-chart"><Detail key={chosen.symbol} row={chosen} clock={clock} close={()=>pick("")}/></div>}
+    {chosen&&<div id="intraday-chart"><Detail key={chosen.symbol} row={chosen} clock={clock} now={feed.now} serverOffset={feed.serverOffset} close={()=>pick("")}/></div>}
     <div className="px-4 sm:px-5 py-3 border-t border-stone-200 text-xs text-stone-600 leading-5">
       <p>Chọn mã để xem biểu đồ 1 phút và mua bán chủ động. Ngoại ròng là giá trị mua trừ bán của khối ngoại từ đầu phiên. Thanh ngang so sánh giữa các mã.</p>
       <details className="mt-1">

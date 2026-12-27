@@ -68,7 +68,7 @@ export function intradayView(board,packet,now,previous={},paused=false) {
   const book=portfolioView({rows:marked,nav,equity,partial,cash:board.cash})
   const reliable=clock.active&&timely&&held.every(r=>!r.status)
   const loss=nav!=null&&board.loss!=null?board.loss+board.nav-nav:null
-  const risk=reliable&&loss!=null&&loss>=board.limit
+  const risk=!paused&&reliable&&loss!=null&&loss>=board.limit
   const canBuy=ready&&board.canBuy&&board.available>0&&reliable&&loss!=null&&loss<.3*board.limit&&
     ixChange>0&&index.up>index.down&&index.down!=null
   const riskRoom=loss==null?0:Math.max(0,(board.limit-loss-.005*board.budget)/.40)
@@ -88,8 +88,8 @@ export function intradayView(board,packet,now,previous={},paused=false) {
     }
     if (r.action==="BUY"&&canBuy&&r.confirm&&change>=.5&&change>=ixChange&&q.foreign>0&&
         adjusted>r.ma20&&adjusted>r.ma50) {
-      const maxValue=board.budget*(r.fund?.1:.05)
-      const tranche=board.budget*(r.fund?.05:.025)
+      const maxValue=board.budget*(r.fund ? .1 : .05)
+      const tranche=board.budget*(r.fund ? .05 : .025)
       units=lots(Math.min(r.units,Math.min(cashRoom,tranche,maxValue-row.amount)/q.price))
       cashRoom-=units*q.price
     }
