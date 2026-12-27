@@ -63,9 +63,11 @@ function AlertSummary({board:b,configured,busy}){
       {!configured&&<p>Cần xác nhận số dư và phần giữ phòng thủ trước khi tính số lượng.</p>}
       {b.market.issue&&<p className="text-amber-900">VN-Index · {b.market.issue}. Tạm dừng tính mua và bán.</p>}
       {!b.market.issue&&configured&&b.nav==null&&<p>Thiếu giá để định giá cả danh mục. Tạm dừng tính số lượng.</p>}
+      {!b.market.issue&&configured&&b.nav!=null&&!b.ready&&<p>Chưa xác minh đủ các vị thế. Tài sản chỉ là ước tính, tạm dừng tính số lượng mua và bán.</p>}
       {b.ready&&<>
         {b.riskLevel>0&&<p className="text-rose-800 font-medium">{b.riskRule} · Mức giảm tạm tính {money(b.loss)}</p>}
         {sells.length>0&&<p><strong className="text-rose-800">Cân nhắc giảm {money(b.sell)}</strong> · {volume(sells)}</p>}
+        {b.equity-b.sell>b.cap&&<p className="text-amber-900">Sau phần giảm trên, cổ phiếu và ETF vẫn còn khoảng {money(b.equity-b.sell)}, vượt trần {money(b.cap)}. Kiểm tra các mã chờ giá và lô lẻ trước khi quyết định.</p>}
         {buys.length>0?<p><strong className="text-emerald-800">Cân nhắc mua {money(b.buy)}</strong> · {volume(buys)}</p>:
           <p><b>Chưa mở mua.</b> {b.regime==="Phòng thủ"?"Chờ chỉ số vượt MA20 hai phiên và thanh khoản xác nhận.":b.partial?"Đợi đủ giá các vị thế.":b.riskLevel?"Đã chạm ngưỡng quản trị rủi ro.":b.equity>=b.cap?"Tỷ trọng đã chạm trần.":!b.canBuy||!b.rows.some(r=>r.confirm)?"Chưa đủ tín hiệu kết hợp.":"Kiểm tra tiền khả dụng và hạn mức từng lô."}</p>}
         {!sells.length&&!buys.length&&<p>Chưa có đề xuất thay đổi theo lô chẵn.</p>}
@@ -151,7 +153,7 @@ function Rules({budget}){
     <div className="grid md:grid-cols-2 gap-5 mt-4">
       <div className="space-y-2">
         <h4 className="font-semibold">Tỷ trọng theo xu hướng</h4>
-        <p>Phòng thủ tối đa 10% ngân sách. Giảm phần vượt số lượng phòng thủ hoặc trần từng mã. Hồi phục tối đa 15% khi VN-Index đóng trên MA20 hai phiên và thanh khoản xác nhận. Nâng trần lên 20% nếu MA20 tăng so với 5 phiên trước và nằm trên MA50.</p>
+        <p>Phòng thủ tối đa 10% ngân sách. Giảm phần vượt số lượng phòng thủ hoặc trần từng mã. Hồi phục tối đa 15% khi VN-Index đóng trên MA20 hai phiên và thanh khoản xác nhận. Nâng trần lên 20% nếu MA20 tăng so với 5 phiên trước và nằm trên MA50. Đây là trần trước khi áp dụng giới hạn rủi ro bên dưới.</p>
         <p>Khi được mua, phần ngân sách còn lại sau vị thế phòng thủ chia đều cho các mã đạt tiêu chí. Trần mỗi cổ phiếu là 5%, mỗi ETF theo dõi là 10%. Mỗi lần cân nhắc mua tối đa 2,5% hoặc 5% tương ứng, theo thứ tự danh mục. Dự phòng 0,5% chi phí mua.</p>
         <p>ETF chỉ số theo dõi không bắt buộc vượt VN-Index hoặc có ngoại mua ròng. Xem các điều kiện bên cạnh biểu đồ. Cảnh báo là gợi ý theo quy tắc, chưa được kiểm định khả năng sinh lời.</p>
       </div>
@@ -171,7 +173,8 @@ export default function DailyBoard(){
   const [editing,setEditing]=useState(false);
   const [selected,setSelected]=useState(marketSymbol);
   const [saved,setSaved]=useState(false);
-  const live=useDaily(setup?.account);
+  const [revision,setRevision]=useState(0);
+  const live=useDaily(setup?.account,revision);
   const {feed,session,busy,stamp}=live;
   const board=useMemo(()=>setup&&buildBoard(setup.account,feed,session,setup.configured),[feed,setup,session]);
   useEffect(()=>{
@@ -182,10 +185,10 @@ export default function DailyBoard(){
   },[]);
   if(!board)return <p className="py-8 text-center text-stone-500">Đang đọc sổ theo phiên…</p>;
   const active=board.rows.find(r=>r.symbol===selected)||board.market;
-  const done=Object.values(feed).filter(Boolean).length;
+  const done=live.done;
   const errors=Object.values(feed).filter(r=>r?.error).length;
   const pick=s=>{setSelected(s);document.getElementById("daily-inspect")?.scrollIntoView({block:"start"})};
-  const update=next=>{setSetup(next);setEditing(false);setSaved(true)};
+  const update=next=>{setSetup(next);setEditing(false);setSaved(true);if(next.quotesChanged)setRevision(n=>n+1)};
   return <main className="space-y-4 tabular-nums min-w-0">
     <div className="flex justify-between items-center flex-wrap gap-3">
       <div><h2 className="text-2xl font-semibold tracking-tight text-[#183e33]">Dòng tiền theo phiên</h2>
@@ -206,6 +209,7 @@ export default function DailyBoard(){
         <OpenButton onChange={update}/>
       </section>:saved&&<p role="status" className="text-sm text-emerald-800">Đã lưu trên trình duyệt này. Báo cáo tháng vẫn là ảnh chụp theo thời điểm.</p>}
     {errors>0&&!busy&&<p role="alert" className="text-sm text-amber-900">Chưa tải được {errors} chuỗi giá. Nếu có, bản lưu cũ chỉ dùng để xem. Bấm Cập nhật để thử lại.</p>}
+    {!busy&&Object.values(feed).some(s=>s?.fromCache)&&<p className="text-xs text-stone-600">Có dùng giá đóng cửa CafeF {Object.values(feed).some(s=>s?.imported)?"từ bản sao riêng":"đã lưu"} cho phiên này. Bấm Cập nhật để kiểm tra lại nguồn.</p>}
     {setup.configured&&<Summary board={board} setup={setup} session={session}/>}
     {setup.configured&&<AlertSummary board={board} configured={setup.configured} busy={busy}/>}
     {setup.configured&&<SignalTable board={board} selected={selected} pick={pick} busy={busy}/>}

@@ -61,6 +61,48 @@ const lots = amount=>Math.floor(Math.max(0,amount)/100)*100
 const isNum = n=>Number.isFinite(n)&&n>0
 const validDate = d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&dateKey(new Date(d))===d
 
+// Never splice two different adjustment bases or bridge a gap between pages.
+export function extendHistory(old, fresh) {
+  if (!old?.bars?.length || fresh?.symbol!==old.symbol || !fresh.bars?.length) return fresh
+  const first=fresh.bars[0].date
+  const overlap=old.bars.filter(b=>b.date>=first && b.date<=fresh.bars.at(-1).date)
+  if (overlap.length<5 || !overlap.every((b,i)=>{
+    const next=fresh.bars[i]
+    return next?.date===b.date && next.close===b.close && next.adjusted===b.adjusted
+  })) return fresh
+  const bars=[...old.bars.filter(b=>b.date<first),...fresh.bars].slice(-90)
+  return {...fresh,bars}
+}
+
+export function exchangeHalt(symbol,session,lastDate) {
+  return symbol==="MBS" && !isSession(symbol,session.date) && lastDate==="2026-12-23"
+}
+
+// Only use dated, completed sessions from a locally restored CafeF export.
+// Validate against the original publication time, never the time of import.
+export function restoredPrices(quotes,account,now=Date.now()) {
+  if(!Array.isArray(quotes) || quotes.length>25)throw Error("Bản sao giá không hợp lệ.")
+  const allowed=new Set([marketSymbol,...account.positions.map(p=>p.symbol)])
+  const accepted=[]
+  for(const item of quotes) {
+    const symbol=item?.symbol, time=Date.parse(item?.fetchedAt)
+    if(!allowed.delete(symbol)||!Number.isFinite(time)||time>now||item.source!=="CafeF" ||
+       !Array.isArray(item.bars)||item.bars.length>90 || item.bars.length<50)continue
+    const bars=item.bars.map(b=>({
+      date:b?.date,close:b?.close,adjusted:b?.adjusted,volume:b?.volume,
+      ref:isNum(b?.ref)?b.ref:null,turnover:isNum(b?.turnover)?b.turnover:null,
+      foreign:Number.isFinite(b?.foreign)?b.foreign:null,dealer:Number.isFinite(b?.dealer)?b.dealer:null
+    }))
+    const value={symbol,fetchedAt:new Date(time).toISOString(),source:"CafeF",bars,imported:true}
+    const session=sessionAt(time)
+    const check=inspect(value,symbol,session)
+    if(check.bars.length!==bars.length)continue
+    if(check.issue && !(exchangeHalt(symbol,session,check.last?.date)&&continuous(bars,symbol)))continue
+    accepted.push(value)
+  }
+  return accepted
+}
+
 export function inspect(snapshot,symbol,session) {
   const bars = (snapshot?.symbol===symbol && Array.isArray(snapshot.bars) ? snapshot.bars : [])
     .filter(b=>b && validDate(b.date) && b.date<=session.date && isSession(symbol,b.date) &&
@@ -119,7 +161,12 @@ export function buildBoard(account, feed, session, configured=true) {
   const guard=[1,1,.05,.025,0][riskLevel]
   // Leave 0.5% for costs and gaps in a hypothetical simultaneous 40% fall.
   const room=Math.max(0,(limit-(loss??0)-.005*budget)/.40)
-  const ready=!!configured && !market.issue && !gap && budget>0
+  // An unverified closing price can change the loss bracket for every holding.
+  // During an announced exchange transfer only the halted position stays frozen.
+  const unverified=rows.some(r=>r.quantity && r.issue && !(exchangeHalt(r.symbol,session,r.last?.date) &&
+    !feed[r.symbol]?.error && Number.isFinite(Date.parse(feed[r.symbol]?.fetchedAt)) &&
+    sessionAt(Date.parse(feed[r.symbol].fetchedAt)).date>=session.date))
+  const ready=!!configured && !market.issue && !gap && !unverified && budget>0
   const cap=ready ? Math.floor(Math.min(nav,room,marketPct*budget,guard*budget)) : null
   const canBuy=ready && !partial && !riskLevel && marketPct>.10 && equity<cap
   const grossCore=sum(rows,r=>Math.min(r.core,r.quantity)*(r.price||0))
@@ -133,7 +180,7 @@ export function buildBoard(account, feed, session, configured=true) {
     const held=r.quantity
     r.currentPct=nav>0&&r.last?r.amount/nav*100:null
     r.action="WAIT"; r.actionText="Chờ"; r.units=0; r.target=null;r.targetPct=null
-    r.reason=r.issue||market.issue||(!configured?"Cần xác nhận danh mục":gap?"Thiếu giá một vị thế":"")
+    r.reason=r.issue||market.issue||(!configured?"Cần xác nhận danh mục":!ready?"Chờ xác minh giá các vị thế":"")
     if(r.reason)continue
     const core=Math.min(held,r.core)*scale*r.price
     const pool=names&&r.confirm&&marketPct>.10&&riskLevel===0?free/names:0

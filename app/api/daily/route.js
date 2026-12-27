@@ -1,6 +1,7 @@
 import { fetchDaily, validSymbol } from "./cafef.mjs";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function GET(request) {
   const symbols = new URL(request.url).searchParams.getAll("symbol");
@@ -8,7 +9,8 @@ export async function GET(request) {
     return Response.json({ error: "Mã chứng khoán không hợp lệ." }, { status: 400 });
   }
   try {
-    const data = await fetchDaily(symbols[0]);
+    const recent = new URL(request.url).searchParams.get("recent") === "1";
+    const data = await fetchDaily(symbols[0], recent);
     return Response.json(data, {
       headers: { "Cache-Control": "public, max-age=300, s-maxage=600" },
     });
