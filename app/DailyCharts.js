@@ -6,14 +6,17 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
-const palette = { price: "#183e33", ma20: "#b7791f", ma50: "#577493", up: "#147561", down: "#c04658" };
+import {flowTurns} from "./flowTurns.mjs";
+import FlowTurns,{Marker,direction} from "./FlowTurns";
+
+const palette = {price:"#143853",ma20:"#b65a00",ma50:"#6141be",up:"#007548",down:"#bf1c39"};
 const metrics = {
   foreign: { title: "Khối ngoại mua bán ròng", short: "Khối ngoại", unit: "tỷ đồng" },
   dealer: { title: "Tự doanh mua bán ròng", short: "Tự doanh", unit: "tỷ đồng" },
   turnover: { title: "Giá trị khớp lệnh", short: "GT khớp", unit: "tỷ đồng" },
   volume: { title: "Khối lượng khớp lệnh", short: "KL khớp", unit: "đơn vị" },
 };
-const axis = { axisLine: false, tickLine: false, tick: { fill: "#78716c", fontSize: 11 }, tickMargin: 6 };
+const axis = { axisLine: false, tickLine: false, tick: { fill: "#405567", fontSize: 11 }, tickMargin: 6 };
 const margin = { top: 10, right: 8, bottom: 6, left: 0 };
 const cursor = { stroke: "#8c8a7e", strokeDasharray: "3 3" };
 const finite = Number.isFinite;
@@ -72,6 +75,7 @@ function SessionTip({ active, payload, metric, isIndex }) {
   ];
   return <div role="tooltip" className="rounded-xl border border-stone-200 bg-[#fffdf8] p-3 text-xs shadow-md">
     <p className="font-semibold text-[#183e33] mb-1.5">{day(row.date)}</p>
+    {row.turn&&<b style={{color:row.turn.up?palette.up:palette.down}}>{metrics[metric].short} · {direction(row.turn).toLowerCase()}</b>}
     {rows.map(([name, text, color]) => <div key={name} className="flex justify-between gap-3 leading-5">
       <span className="text-stone-600">{name}</span><strong style={{ color }}>{text}</strong>
     </div>)}
@@ -87,10 +91,16 @@ export default function DailyCharts({ bars = [], symbol, marketBars = [] }) {
   const syncId = useId();
   const isIndex = symbol === "VNINDEX";
   const series = useMemo(() => chartRows(bars, marketBars, isIndex), [bars, marketBars, isIndex]);
-  const rows = series.slice(-period);
-  const supported = Object.keys(metrics).filter(key => rows.some(row => finite(row[key])));
-  const metric = supported.includes(choice) ? choice : supported[0];
-  const net = metric === "foreign" || metric === "dealer";
+  const [selected,setSelected]=useState(null);
+  const visible=series.slice(-period);
+  const supported=Object.keys(metrics).filter(key=>visible.some(row=>finite(row[key])));
+  const metric=supported.includes(choice)?choice:supported[0];
+  const net=metric==="foreign"||metric==="dealer";
+  const all=useMemo(()=>flowTurns(series,metric),[series,metric]);
+  const points=all.filter(p=>p.date>=visible[0]?.date);
+  const turns=new Map(points.map(point=>[point.date,point]));
+  const rows=visible.map(r=>({...r,turn:turns.get(r.date)}));
+  const current=turns.get(selected)||points.at(-1);
   const name = isIndex ? "VN-Index" : symbol;
   const lines = [["price", isIndex ? "Điểm số" : "Giá điều chỉnh (đ)"], ["ma20", "MA20"], ["ma50", "MA50"]];
   const hasPrice = rows.some(row => finite(row.price));
@@ -100,16 +110,16 @@ export default function DailyCharts({ bars = [], symbol, marketBars = [] }) {
   const yAxis = { ...axis, width: 62, tickCount: 5 };
   const tip = <SessionTip metric={metric} isIndex={isIndex} />;
 
-  return <section aria-label={"Biểu đồ phiên " + name} className="w-full min-w-0 rounded-2xl border border-stone-300/70 bg-[#fffdf8] p-3 sm:p-5 tabular-nums">
+  return <section aria-label={"Biểu đồ phiên " + name} className="wn-chart w-full min-w-0 rounded-2xl border border-stone-300/70 bg-white p-3 sm:p-5 tabular-nums">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h3 className="text-lg font-semibold text-[#183e33]">{name} · Giá và dòng tiền</h3>
+        <h3 className="text-lg font-semibold text-[#183e33]">{name} · Giá và dòng tiền <span className="text-xs text-slate-600 font-medium">· CafeF</span></h3>
         {rows.length > 0 && <p className="text-xs text-stone-500 mt-1">{rows.length} phiên · {day(rows[0].date)}
           {rows.length > 1 && " – " + day(rows.at(-1).date)}</p>}
       </div>
       <div role="group" aria-label="Số phiên hiển thị" className="inline-flex rounded-xl bg-stone-100 p-1">
         {[10, 20, 60].map(n => <button key={n} type="button" aria-pressed={period === n}
-          className={switchClass(period === n)} onClick={() => setPeriod(n)}>{n} phiên</button>)}
+          className={switchClass(period === n)} onClick={() => {setPeriod(n);setSelected(null)}}>{n} phiên</button>)}
       </div>
     </div>
     {!rows.length ? <p className="py-10 text-sm text-center text-stone-500">Chưa có dữ liệu phiên hoàn tất.</p> : <>
@@ -119,6 +129,7 @@ export default function DailyCharts({ bars = [], symbol, marketBars = [] }) {
           {label}{!rows.some(row => finite(row[key])) && " —"}
         </span>)}
       </div>
+      {net&&<FlowTurns points={points} point={current} select={setSelected} label={metrics[metric].short}/>}
       {hasPrice ? <div className="h-56 sm:h-64">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart {...chart} key={name + period} aria-label="Diễn biến giá và trung bình động">
@@ -129,19 +140,23 @@ export default function DailyCharts({ bars = [], symbol, marketBars = [] }) {
               return [Math.max(0, lo - pad), hi + pad];
             }} tickFormatter={v => number(v, isIndex ? 2 : 0)}/>
             <Tooltip key="tip" cursor={cursor} filterNull={false} content={tip} isAnimationActive={false}/>
+            {current&&<ReferenceLine x={current.date} stroke="#62788c" strokeDasharray="3 4"/>}
             {lines.map(([key, label]) => <Line key={key} dataKey={key} name={label} type="linear"
               stroke={palette[key]} strokeWidth={key === "price" ? 2.5 : 1.7} strokeDasharray={key === "ma50" ? "5 3" : undefined}
               dot={rows.length <= 10 || rows.filter(row => finite(row[key])).length === 1 ? { r: 2, fill: palette[key] } : false}
               activeDot={{ r: 4 }} connectNulls={false} isAnimationActive={false}/>)}
+            {points.map(p=><ReferenceDot key={"turn-"+p.date} x={p.date} y={p.price} isFront ifOverflow="visible"
+              shape={<Marker point={p} select={setSelected} active={current===p} compact={period>20}/>}/>)}
           </ComposedChart>
         </ResponsiveContainer>
       </div> : <p className="py-5 text-sm text-stone-500">{isIndex ? "Thiếu điểm đóng cửa." : "Thiếu giá điều chỉnh."}</p>}
+      {net&&<p className="wn-fine"><b className="wn-up">▲ Vào</b> khi {metrics[metric].short.toLowerCase()} chuyển từ bán sang mua ròng. <b className="wn-down">▼ Ra</b> khi chuyển ngược lại. Chỉ xét hai phiên liền nhau có số liệu trái dấu. Các điểm này mô tả giao dịch của nhóm đang chọn và không kích hoạt lệnh.</p>}
       <div className="border-t border-stone-200 mt-2 pt-4 flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold text-[#183e33]">{metric ? metrics[metric].title + " (" + metrics[metric].unit + ")" : "Dòng tiền"}</h4>
         <div role="group" aria-label="Chỉ tiêu biểu đồ cột" className="inline-flex flex-wrap rounded-xl bg-stone-100 p-1">
           {Object.entries(metrics).map(([key, item]) => <button type="button" key={key} disabled={!supported.includes(key)}
             aria-pressed={metric === key} aria-label={item.title} className={switchClass(metric === key)}
-            onClick={() => setChoice(key)}>{item.short}</button>)}
+            onClick={() => {setChoice(key);setSelected(null)}}>{item.short}</button>)}
         </div>
       </div>
       {metric ? <>

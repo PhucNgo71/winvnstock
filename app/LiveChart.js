@@ -1,22 +1,56 @@
 "use client";
 
+import {useState} from "react";
 import {Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis} from "recharts";
 
 const fmt = (v, digits=0) => Number.isFinite(v) ? v.toLocaleString("vi-VN",{maximumFractionDigits:digits}) : "—";
 const clock = (t,seconds=false) => new Date(t+7*3600000).toISOString().slice(11,seconds?19:16);
 const money = v => v>=1e9 ? fmt(v/1e9,2)+" tỷ" : v>=1e6 ? fmt(v/1e6,2)+" tr" : fmt(v)+" đ";
-const axis = {axisLine:false,tickLine:false,tick:{fill:"#78716c",fontSize:11},tickMargin:6};
+const axis = {axisLine:false,tickLine:false,tick:{fill:"#425468",fontSize:11},tickMargin:6};
+const priceColor="#153a52", volumeColor="#2476b1";
+const sides={
+  buy:{label:"Mua chủ động",arrow:"▲",color:"#007548"},
+  sell:{label:"Bán chủ động",arrow:"▼",color:"#bf1c39"}
+};
 
-function MinuteTip({active,payload}) {
-  const row=payload?.[0]?.payload;
+function MarkerText({marker}) {
+  const {label,arrow,color}=sides[marker.side];
+  return <span style={{color}} className="font-semibold">
+    {arrow} {label} {fmt(marker.value)} đ · {fmt(100*marker.value/marker.total,1)}% giá trị mẫu phút này
+  </span>;
+}
+
+function TradeDot({cx,cy,payload,showPrice,points,index,onTarget}) {
+  const {marker}=payload;
+  if(!marker)return showPrice?<circle cx={cx} cy={cy} r={3} fill={priceColor}/>:null;
+  // Stagger nearby triangles vertically while keeping the exact minute on X.
+  let nearby=0;
+  for(let i=index+1;i<points.length && points[i].x-cx<14;i++){
+    if(points[i].payload.marker?.side===marker.side && Math.abs(points[i].y-cy)<12)nearby++;
+  }
+  const direction=marker.side==="buy"?1:-1;
+  return <path transform={`translate(${cx} ${cy-direction*(10+(nearby%2)*13)}) scale(1 ${direction})`}
+    onPointerEnter={()=>onTarget(marker.time)} onPointerLeave={()=>onTarget(null)}
+    d="M0 -6 L7 5 H-7 Z" fill={sides[marker.side].color} stroke="white" strokeWidth={1.6} strokeLinejoin="round"/>;
+}
+
+function MinuteTip({active,payload,target}) {
+  const row=target??payload?.[0]?.payload;
   if(!active || !row)return null;
-  return <div role="tooltip" className="rounded-lg border border-stone-200 bg-[#fffdf8] p-2.5 text-xs leading-5 shadow-sm">
-    <b className="text-[#183e33]">{clock(row.time)}</b>
+  return <div role="tooltip" className="max-w-[215px] rounded-lg border border-stone-300 bg-white p-2.5 text-xs leading-5 text-stone-800 shadow-sm">
+    <b style={{color:priceColor}}>{clock(row.time)}</b>
     <p>Giá {fmt(row.price)} đ</p><p>Khối lượng {fmt(row.volume)}</p>
+    {row.marker&&<><MarkerText marker={row.marker}/>
+      <p>Đã phân loại {row.marker.classified}/{row.marker.count} lần khớp trong mẫu.</p></>}
   </div>;
 }
 
-function MinuteChart({bars,reference}) {
+function MinuteChart({bars,markers,reference}) {
+  // A triangle can cover several minute columns on a narrow chart.
+  const [targetTime,setTargetTime]=useState(null);
+  const byTime=new Map(markers.map(marker=>[marker.time,marker]));
+  const rows=bars.map(bar=>({...bar,marker:byTime.get(bar.time)}));
+  const target=rows.find(row=>row.marker && row.time===targetTime);
   const prices=bars.map(bar=>bar.price);
   if(reference)prices.push(reference);
   const low=Math.min(...prices),high=Math.max(...prices);
@@ -26,18 +60,18 @@ function MinuteChart({bars,reference}) {
   const ticks=[0,.25,.5,.75,1].map(n=>Math.round(base+n*span));
   return <div className="h-52 min-w-0 mt-2">
     <ResponsiveContainer width="100%" height="100%">
-      <ComposedChart data={bars} accessibilityLayer style={{touchAction:"pan-y"}} margin={{top:8,right:10,left:0,bottom:0}}
+      <ComposedChart data={rows} accessibilityLayer style={{touchAction:"pan-y"}} margin={{top:8,right:10,left:0,bottom:0}}
         aria-label="Giá và khối lượng khớp theo phút">
-        <CartesianGrid vertical={false} stroke="#e7e5df" strokeDasharray="3 4"/>
+        <CartesianGrid vertical={false} stroke="#d1d9df" strokeDasharray="3 4"/>
         <XAxis {...axis} dataKey="time" scale="band" tickFormatter={t=>clock(t)} minTickGap={24}/>
         <YAxis {...axis} width={57} ticks={[...new Set(ticks)]} tickFormatter={v=>fmt(v)}
-          domain={[base-.54*span,base+1.1*span]}/>
+          domain={markers.length?[base-.82*span,base+1.32*span]:[base-.54*span,base+1.1*span]}/>
         <YAxis yAxisId="volume" hide domain={[0,max=>Math.max(1,max*4)]}/>
-        <Tooltip isAnimationActive={false} cursor={{stroke:"#8c8a7e",strokeDasharray:"3 3"}} content={<MinuteTip/>}/>
-        <Bar yAxisId="volume" dataKey="volume" fill="#80a1ae" maxBarSize={15} isAnimationActive={false}/>
-        {!!reference&&<ReferenceLine y={reference} stroke="#b7791f" strokeDasharray="5 3"/>}
-        <Line dataKey="price" type="linear" stroke="#146954" strokeWidth={2} dot={bars.length<5}
-          activeDot={{r:4}} isAnimationActive={false}/>
+        <Tooltip isAnimationActive={false} cursor={target?false:{stroke:"#8c8a7e",strokeDasharray:"3 3"}} content={<MinuteTip target={target}/>}/>
+        <Bar yAxisId="volume" dataKey="volume" fill={volumeColor} maxBarSize={15} isAnimationActive={false}/>
+        {!!reference&&<ReferenceLine y={reference} stroke="#995907" strokeDasharray="5 3"/>}
+        <Line dataKey="price" type="linear" stroke={priceColor} strokeWidth={2.3} dot={<TradeDot showPrice={bars.length<5} onTarget={setTargetTime}/>}
+          activeDot={target?false:{r:4}} isAnimationActive={false}/>
       </ComposedChart>
     </ResponsiveContainer>
   </div>;
@@ -47,9 +81,9 @@ function RecentTrades({tape,late}) {
   if(!tape)return <p className="text-stone-600">Chưa có dữ liệu mua bán chủ động.</p>;
   const total=tape.buy+tape.sell+tape.unknown;
   const groups=[
-    ["Mua chủ động",tape.buy,"#147561"],
-    ["Bán chủ động",tape.sell,"#be4051"],
-    ["Chưa phân loại",tape.unknown,"#a8a29e"]
+    [sides.buy.label,tape.buy,sides.buy.color],
+    [sides.sell.label,tape.sell,sides.sell.color],
+    ["Chưa phân loại",tape.unknown,"#737e8a"]
   ];
   return <>
     <h4 className="font-semibold text-sm text-[#183e33]">{tape.count} lần khớp gần nhất</h4>
@@ -63,7 +97,7 @@ function RecentTrades({tape,late}) {
       <dd className="text-right font-medium">{money(value)}</dd>
       <dd className="text-right text-stone-600 w-12">{total>0?fmt(100*value/total,1)+"%":"—"}</dd>
     </div>)}</dl>
-    <p className="mt-2 leading-5 text-stone-600">Tỷ lệ theo giá trị của tối đa 100 lần khớp gần nhất. Mẫu này chỉ phản ánh một phần giao dịch trong ngày và không xác định nhóm nhà đầu tư.</p>
+    <p className="mt-2 leading-5 text-stone-700">Mẫu gồm tối đa 100 lần khớp gần nhất, có thể chỉ bao phủ một phần của phút. Tỷ lệ tính trên tổng giá trị mẫu, kể cả phần chưa phân loại.</p>
   </>;
 }
 
@@ -71,7 +105,8 @@ export default function LiveChart({symbol,data,busy,error,reference,now,active,e
   if(!data || data.symbol!==symbol)return <p role="status" className="text-sm text-stone-600">
     {busy?"Đang tải biểu đồ "+symbol+"…":"Chưa có dữ liệu từng phút cho "+symbol+"."}
   </p>;
-  const {date,bars,tape}=data;
+  const {date,bars,tape,markers=[]}=data;
+  const latest=markers.at(-1);
   const sameDate=date===expectedDate;
   const ref=sameDate&&Number.isFinite(reference)&&reference>0?reference:null;
   const late=t=>active && sameDate && (now-t>120000 || t>now+5000);
@@ -85,13 +120,17 @@ export default function LiveChart({symbol,data,busy,error,reference,now,active,e
         {last&&late(last.time)&&<span className="text-amber-900">Biểu đồ trễ</span>}
         {error&&<span className="text-amber-900">Mất kết nối · Đang xem dữ liệu đã tải</span>}
       </div>
-      {last?<><div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 text-stone-600">
-        <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-[#146954]"/>Giá {fmt(last.price)} đ</span>
-        {!!ref&&<span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-[#b7791f]"/>Tham chiếu {fmt(ref)} đ</span>}
-        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 bg-[#80a1ae]"/>Khối lượng mỗi phút</span>
+      {last?<><div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 text-stone-700">
+        <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2" style={{borderColor:priceColor}}/>Giá {fmt(last.price)} đ</span>
+        {!!ref&&<span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-[#995907]"/>Tham chiếu {fmt(ref)} đ</span>}
+        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5" style={{backgroundColor:volumeColor}}/>Khối lượng mỗi phút</span>
       </div>
-      <MinuteChart bars={bars} reference={ref}/>
-      <p className="text-stone-500">Chỉ hiện các phút có dữ liệu. Chạm vào biểu đồ để xem từng phút.</p></>:
+      <MinuteChart bars={bars} markers={markers} reference={ref}/>
+      <div className="leading-5 text-stone-700">
+        <p>{latest?<><b>Dấu gần nhất · {clock(latest.time)} · </b><MarkerText marker={latest}/></>:
+          tape?"Chưa có phút đã kết thúc đủ điều kiện đánh dấu.":"Thiếu mẫu khớp lệnh để đánh dấu."}</p>
+        <p><b style={{color:sides.buy.color}}>▲ Mua chủ động</b> / <b style={{color:sides.sell.color}}>▼ Bán chủ động</b> ≥ 60% giá trị mẫu trong phút đã kết thúc, có ≥ 3 lần khớp đã phân loại. Chạm để xem.</p>
+      </div></>:
         <p className="py-8 text-stone-600">Chưa có giá từng phút.</p>}
     </div>
     <div className="border-t pt-4 border-stone-200 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">

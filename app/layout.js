@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./portfolio.css";
 
 export const metadata = {
   title: "WinVNstock · Dòng tiền và danh mục",

@@ -9,7 +9,7 @@ import {
 import {
   TrendingUp, TrendingDown, Plus, X, Trash2, Award, Filter,
   Briefcase, Compass, Eye, Activity, ArrowUpRight, ArrowDownRight,
-  DollarSign,
+  DollarSign, ChevronDown, LockKeyhole, BookOpen,
 } from "lucide-react";
 // ============================================================================
 // EDITABLE PRICE — click any price to edit, persists in localStorage
@@ -246,15 +246,49 @@ const SECTOR_COLORS = {
 // SHARED UI
 // ============================================================================
 function Tab({ active, onClick, icon: Icon, children }) {
-  return (
-    <button onClick={onClick}
-      className={`flex items-center gap-2 px-4 py-2.5 text-sm tracking-[0.15em] uppercase transition-all border-b-2 whitespace-nowrap ${
-        active ? "text-amber-800 border-amber-400/60" : "text-stone-500 border-transparent hover:text-stone-400"
-      }`}>
-      <Icon className="w-3.5 h-3.5" />
-      {children}
-    </button>
-  );
+  return <button type="button" onClick={onClick} aria-current={active?"page":undefined} className="wn-tab">
+    <Icon size={17} strokeWidth={1.9}/>{children}
+  </button>;
+}
+
+function Navigation({tab, setTab, sold}) {
+  const menu=React.useRef(null);
+  const extra=["watchlist","discover","flow"].includes(tab);
+  useEffect(()=>{
+    const outside=e=>{if(menu.current&&!menu.current.contains(e.target))menu.current.open=false};
+    const escape=e=>{if(e.key==="Escape"&&menu.current?.open){
+      menu.current.open=false;
+      menu.current.querySelector("summary")?.focus();
+    }};
+    document.addEventListener("pointerdown",outside);
+    document.addEventListener("keydown",escape);
+    return ()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("keydown",escape)};
+  },[]);
+  const switchTo=s=>{
+    menu.current.open=false;
+    setTab(s);
+    window.scrollTo(0,0);
+  };
+  return <header className="wn-top"><div className="wn-frame wn-bar">
+    <h1><button type="button" onClick={()=>switchTo("holdings")} className="wn-brand">
+      <img src="/icon.svg" width="34" height="34" alt=""/><span>WinVN<span>stock</span></span>
+    </button></h1>
+    <nav aria-label="Điều hướng chính">
+      <Tab active={tab==="holdings"} onClick={()=>switchTo("holdings")} icon={Briefcase}>My Holdings</Tab>
+      <Tab active={tab==="daily"} onClick={()=>switchTo("daily")} icon={TrendingUp}>Theo phiên</Tab>
+      <Tab active={tab==="monthly"} onClick={()=>switchTo("monthly")} icon={Activity}>Dòng tiền tháng</Tab>
+      <Tab active={tab==="sold"} onClick={()=>switchTo("sold")} icon={BookOpen}>Sổ bán{sold>0&&" ("+sold+")"}</Tab>
+      <details ref={menu} className="wn-more" onBlur={event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget))event.currentTarget.open=false}}>
+        <summary className={"wn-tab "+(extra?"wn-current":"")}>Thêm <ChevronDown size={15}/></summary>
+        <div className="wn-dropdown">
+          <Tab active={tab==="watchlist"} onClick={()=>switchTo("watchlist")} icon={Eye}>Theo dõi thủ công</Tab>
+          <Tab active={tab==="discover"} onClick={()=>switchTo("discover")} icon={Compass}>Khám phá</Tab>
+          <Tab active={tab==="flow"} onClick={()=>switchTo("flow")} icon={Activity}>Mô phỏng dòng tiền</Tab>
+        </div>
+      </details>
+    </nav>
+    <span className="wn-lock"><LockKeyhole size={14}/>Lưu trên thiết bị</span>
+  </div></header>;
 }
 
 function Stat({ label, value, sub, tone = "default" }) {
@@ -324,32 +358,33 @@ function SellDialog({ position, onSell, onRemove, onCancel, account, message }) 
   const pnlPct = position.cost > 0 ? (pnl / position.cost) * 100 : 0;
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+    <div className="wn-sale fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="bg-[#ffffff] border border-stone-300 p-6 rounded-xl w-full max-w-md max-h-[95vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-5">
-          <h3 className="font-serif text-2xl text-amber-800" style={SERIF}>Ghi đã bán toàn bộ · {position.symbol}</h3>
-          <button onClick={onCancel} className="text-stone-500 hover:text-stone-400"><X className="w-4 h-4"/></button>
+          <h3 className="text-lg font-semibold text-[#102f35]">Ghi đã bán toàn bộ · {position.symbol}</h3>
+          <button aria-label="Đóng ghi sổ" onClick={onCancel} className="text-stone-500 hover:text-stone-400"><X className="w-4 h-4"/></button>
         </div>
         <div className="grid grid-cols-2 gap-3 mb-5 text-base">
           <div className="bg-white/80 p-3 rounded-sm">
-            <div className="text-xs text-stone-500 tracking-wider uppercase mb-1">Quantity</div>
+            <div className="text-xs text-stone-500 tracking-wider uppercase mb-1">Số lượng</div>
             <div className="tabular-nums text-stone-800">{fmtVND(position.quantity)}</div>
           </div>
           <div className="bg-white/80 p-3 rounded-sm">
-            <div className="text-xs text-stone-500 tracking-wider uppercase mb-1">Buy Price</div>
+            <div className="text-xs text-stone-500 tracking-wider uppercase mb-1">Giá vốn</div>
             <div className="tabular-nums text-stone-800">{fmtVND(position.buyPrice)} ₫</div>
           </div>
         </div>
         <div className="space-y-3 mb-5">
           <div>
-            <label className="text-xs text-stone-500 tracking-wider uppercase">Sell Price (₫)</label>
-            <input value={sellPrice} onChange={e => { setSellPrice(e.target.value); setError(""); }}
+            <label className="text-xs text-stone-500 tracking-wider uppercase" htmlFor="sale-price">Giá bán đã khớp (đ)</label>
+            <input id="sale-price" inputMode="numeric" value={sellPrice} onChange={e => { setSellPrice(e.target.value); setError(""); }}
               className="w-full mt-1 bg-white border border-stone-300 px-3 py-2 text-base tabular-nums focus:outline-none focus:border-amber-400/40"
-              placeholder="Enter sell price"/>
+              placeholder="Nhập giá đã khớp"/>
+            {account&&<p className="text-xs mt-1 text-stone-600">Kiểm tra giá khớp trên sao kê trước khi ghi sổ.</p>}
           </div>
           <div>
-            <label className="text-xs text-stone-500 tracking-wider uppercase">Sell Date</label>
-            <input type="date" value={sellDate} onChange={e => setSellDate(e.target.value)}
+            <label className="text-xs text-stone-500 tracking-wider uppercase" htmlFor="sale-date">Ngày bán</label>
+            <input id="sale-date" type="date" value={sellDate} onChange={e => setSellDate(e.target.value)}
               className="w-full mt-1 bg-white border border-stone-300 px-3 py-2 text-base focus:outline-none focus:border-amber-400/40"/>
           </div>
         </div>
@@ -360,18 +395,18 @@ function SellDialog({ position, onSell, onRemove, onCancel, account, message }) 
         </label>}
         {validPrice && (
           <div className={`mb-5 p-3 rounded-sm border ${pnl >= 0 ? "border-emerald-400/40 bg-emerald-50" : "border-rose-400/40 bg-rose-50"}`}>
-            <div className="text-xs text-stone-500 tracking-wider uppercase mb-2">Realized P&amp;L Preview</div>
+            <div className="text-xs text-stone-500 tracking-wider uppercase mb-2">Lãi lỗ trước phí, thuế</div>
             <div className={`font-serif text-3xl tabular-nums ${pnl >= 0 ? "text-emerald-700" : "text-rose-700"}`} style={SERIF}>
               {pnl >= 0 ? "+" : ""}{fmtVND(pnl)} ₫
             </div>
             <div className={`text-base tabular-nums mt-0.5 ${pnl >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-              {fmtPct(pnlPct)} · Proceeds: {fmtVND(proceeds)} ₫
+              {fmtPct(pnlPct)} · Thu về {fmtVND(proceeds)} ₫
             </div>
           </div>
         )}
         {(error||message) && <div className="mb-3 text-sm text-rose-700">{error||message}</div>}
         <div className="flex gap-2">
-          <button onClick={handleSell} className="flex-1 py-2 bg-amber-50 border border-amber-400/40 text-amber-800 text-sm tracking-wider uppercase hover:bg-amber-100">
+          <button onClick={handleSell} className="flex-1 py-2 bg-amber-50 border border-amber-400/40 text-amber-800 text-sm font-medium hover:bg-amber-100">
             Ghi sổ
           </button>
           <button onClick={onRemove} className="px-4 py-2 border border-stone-300 text-stone-500 text-sm tracking-wider uppercase hover:text-rose-700 hover:border-rose-400/30">
@@ -402,8 +437,8 @@ function SoldView({ soldPositions, onClear }) {
     return (
       <div className="text-center py-20">
         <DollarSign className="w-12 h-12 mx-auto text-stone-400 mb-4" />
-        <p className="text-stone-500">No closed positions yet.</p>
-        <p className="text-stone-500 text-base mt-1">When you sell a holding it will appear here.</p>
+        <p className="text-stone-500">Sổ bán đang trống</p>
+        <p className="text-stone-500 text-base mt-1">Ghi nhận giao dịch đã bán trong My Holdings để xem lại tại đây.</p>
       </div>
     );
   }
@@ -415,42 +450,42 @@ function SoldView({ soldPositions, onClear }) {
       <div className="bg-gradient-to-br from-white/90 to-amber-50/40 border border-stone-300/60 p-7 rounded-sm">
         <div className="flex items-start justify-between mb-5">
           <div>
-            <div className="text-xs text-stone-500 tracking-[0.3em] uppercase">Total Realized P&amp;L</div>
-            <div className={`font-serif text-6xl tabular-nums mt-1 ${totals.totalPnl >= 0 ? "text-emerald-700" : "text-rose-700"}`} style={SERIF}>
+            <div className="text-xs text-stone-500 tracking-[0.3em] uppercase">Tổng lãi lỗ đã ghi nhận</div>
+            <div className={`font-serif text-xl sm:text-4xl tabular-nums mt-1 ${totals.totalPnl >= 0 ? "text-emerald-700" : "text-rose-700"}`} style={SERIF}>
               {totals.totalPnl >= 0 ? "+" : ""}{fmtVND(totals.totalPnl)} <span className="text-2xl text-stone-500">₫</span>
             </div>
             <div className={`text-base mt-1 tabular-nums ${totals.totalPnl >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-              {fmtPct(totals.totalPnlPct)} overall
+              {fmtPct(totals.totalPnlPct)} trên giá vốn
             </div>
           </div>
           <button onClick={onClear} className="text-stone-500 hover:text-rose-600 text-sm tracking-wider uppercase border border-stone-300 hover:border-rose-400/30 px-3 py-1.5">
-            Clear All
+            Xóa sổ bán
           </button>
         </div>
-        <div className="grid grid-cols-3 gap-6 pt-5 border-t border-stone-300/60">
-          <Stat label="Closed Positions" value={totals.total} />
-          <Stat label="Winners" value={totals.winners} sub={`${((totals.winners / totals.total) * 100).toFixed(0)}% win rate`} tone="good" />
-          <Stat label="Losers" value={totals.total - totals.winners} tone={totals.total - totals.winners > 0 ? "bad" : "default"} />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5 border-t border-stone-300/60">
+          <Stat label="Vị thế đã bán" value={totals.total} />
+          <Stat label="Có lãi hoặc hòa" value={totals.winners} sub={`${((totals.winners / totals.total) * 100).toFixed(0)}% không lỗ`} tone="good" />
+          <Stat label="Lỗ" value={totals.total - totals.winners} tone={totals.total - totals.winners > 0 ? "bad" : "default"} />
         </div>
       </div>
 
       <div className="bg-white/60 border border-stone-300/60 rounded-sm overflow-hidden">
         <div className="p-5 border-b border-stone-300/60">
-          <h3 className="font-serif text-xl text-amber-800/90" style={SERIF}>Closed Positions</h3>
+          <h3 className="font-serif text-xl text-amber-800/90" style={SERIF}>Vị thế đã bán</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-base">
             <thead>
               <tr className="text-xs tracking-[0.15em] uppercase text-stone-500 border-b border-stone-300/60">
-                <th className="text-left p-4 font-normal">Stock</th>
-                <th className="text-right p-4 font-normal">Qty</th>
-                <th className="text-right p-4 font-normal">Buy Price</th>
-                <th className="text-right p-4 font-normal">Sell Price</th>
-                <th className="text-right p-4 font-normal">Buy Date</th>
-                <th className="text-right p-4 font-normal">Sell Date</th>
-                <th className="text-right p-4 font-normal">Days Held</th>
-                <th className="text-right p-4 font-normal">Realized P&amp;L</th>
-                <th className="text-right p-4 font-normal">ROI</th>
+                <th className="text-left p-4 font-normal">Mã</th>
+                <th className="text-right p-4 font-normal">Số lượng</th>
+                <th className="text-right p-4 font-normal">Giá vốn</th>
+                <th className="text-right p-4 font-normal">Giá bán</th>
+                <th className="text-right p-4 font-normal">Ngày mua</th>
+                <th className="text-right p-4 font-normal">Ngày bán</th>
+                <th className="text-right p-4 font-normal">Số ngày giữ</th>
+                <th className="text-right p-4 font-normal">Lãi lỗ</th>
+                <th className="text-right p-4 font-normal">Tỷ suất</th>
               </tr>
             </thead>
             <tbody>
@@ -1150,43 +1185,16 @@ export default function StockTrackerApp() {
   const handleSell = (soldRecord) => setSoldPositions(prev => [...prev, soldRecord]);
 
   const handleResetPrices = () => {
-    if (confirm("Reset all prices to default mock data? Your holdings will not be affected.")) {
+    if (confirm("Đặt lại giá mẫu của sổ thủ công? Danh mục My Holdings vẫn giữ nguyên.")) {
       clearCustomPrices();
       window.location.reload();
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#faf6ee] text-stone-800" style={{ fontFamily: '"Inter", system-ui, sans-serif' }}>
-      <div className="fixed inset-0 pointer-events-none opacity-[0.015]"
-        style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 200 200\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.9\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23n)\'/%3E%3C/svg%3E")' }}/>
-      <div className="relative max-w-[1400px] mx-auto px-4 sm:px-8 py-5">
-        <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-300/60">
-          <div className="flex items-center gap-3">
-            <img src="/icon.svg" width="35" height="35" alt="" />
-            <h1 className="font-serif text-3xl font-bold text-[#183e33] tracking-tight">WinVNstock</h1>
-            <span className="hidden sm:block text-stone-500 text-xs tracking-[0.18em] uppercase">Chứng khoán Việt Nam</span>
-          </div>
-          {["monthly","daily","holdings"].includes(tab) ? <span className="text-xs text-stone-600">Danh mục lưu trên thiết bị</span> : <div className="flex flex-wrap items-center gap-4 text-xs text-stone-500">
-            <button onClick={handleResetPrices} className="text-stone-500 hover:text-rose-700 tracking-wider transition-colors">RESET PRICES</button>
-            <div className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500"/>
-              <span className="tracking-wider text-amber-700">CLICK PRICES TO EDIT</span>
-            </div>
-          </div>}
-        </header>
-
-        <nav className="flex gap-1 mt-2 mb-5 border-b border-stone-300/40 overflow-x-auto">
-          <Tab active={tab === "daily"} onClick={() => setTab("daily")} icon={TrendingUp}>Theo phiên</Tab>
-          <Tab active={tab === "monthly"} onClick={() => setTab("monthly")} icon={Activity}>Dòng tiền tháng</Tab>
-          <Tab active={tab === "holdings"}  onClick={() => setTab("holdings")}  icon={Briefcase}>My Holdings</Tab>
-          <Tab active={tab === "watchlist"} onClick={() => setTab("watchlist")} icon={Eye}>Watchlist</Tab>
-          <Tab active={tab === "discover"}  onClick={() => setTab("discover")}  icon={Compass}>Discover</Tab>
-          <Tab active={tab === "flow"}      onClick={() => setTab("flow")}      icon={Activity}>Mô phỏng</Tab>
-          <Tab active={tab === "sold"}      onClick={() => setTab("sold")}      icon={DollarSign}>
-            Sold {soldPositions.length > 0 && <span className="ml-1 px-1.5 py-0.5 bg-amber-50 text-amber-700 text-[11px] rounded-sm">{soldPositions.length}</span>}
-          </Tab>
-        </nav>
+    <div className="wn-app">
+      <Navigation tab={tab} setTab={setTab} sold={soldPositions.length}/>
+      <div className="wn-frame wn-content">
 
         {tab === "daily" || tab === "holdings" ? <DailyBoard holdingsMode={tab==="holdings"}
           showDaily={()=>setTab("daily")} onSell={handleSell} CloseDialog={SellDialog}
@@ -1195,18 +1203,16 @@ export default function StockTrackerApp() {
         /> : tab === "monthly" ? <MonthlyReport/> : (
           <div className="mb-5 border-l-2 border-amber-600 pl-3 text-sm text-amber-900">
             {tab === "flow" ? "Dòng tiền ở đây được tạo ngẫu nhiên để minh họa." : "Đây là sổ theo dõi thủ công. Giá mặc định, điểm số và các chỉ số có thể là dữ liệu mẫu."}
+            {tab!=="sold"&&<button className="mx-2 underline" onClick={handleResetPrices}>Đặt lại giá mẫu</button>}
             {" "}<button className="underline" onClick={() => setTab("monthly")}>Xem báo cáo theo tháng</button>
           </div>
         )}
         {tab === "watchlist" && <WatchlistView key={priceVersion} watchlist={watchlist} onAdd={(s) => setWatchlist(p => [...p, s])} onRemove={(s) => setWatchlist(p => p.filter(x => x !== s))} onPriceUpdate={handlePriceUpdate}/>}
         {tab === "discover"  && <DiscoverView key={priceVersion}/>}
         {tab === "flow"      && <FlowView key={priceVersion}/>}
-        {tab === "sold"      && <SoldView soldPositions={soldPositions} onClear={() => { if (confirm("Clear all sold positions?")) setSoldPositions([]); }}/>}
+        {tab === "sold"      && <SoldView soldPositions={soldPositions} onClear={() => { if (confirm("Xóa tất cả giao dịch đã ghi trong sổ bán?")) setSoldPositions([]); }}/>}
 
-        <footer className="mt-12 pt-5 border-t border-stone-300/60 flex items-center justify-between text-xs text-stone-500 tracking-wider uppercase">
-          <span>Lưu trong trình duyệt</span>
-          <span>WinVNstock</span>
-        </footer>
+
       </div>
     </div>
   );

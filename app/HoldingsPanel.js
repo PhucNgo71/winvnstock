@@ -1,67 +1,89 @@
 "use client";
 import {useState} from "react";
-import {ArrowUpRight, ChartNoAxesCombined} from "lucide-react";
+import {ArrowDown,ArrowUp,ArrowUpDown,ArrowRight,ChartNoAxesCombined,ChevronRight,Rows3,Scale,RefreshCw,Info,TriangleAlert} from "lucide-react";
 import {useIntraday} from "./useIntraday";
-import LivePanel from "./LivePanel";
+import LivePanel,{Notice,QuoteDetail} from "./LivePanel";
 import {saveSetup} from "./useDaily";
 import {dailyPlan} from "./recommendations.mjs";
 import DailyPlan,{actionLabel} from "./DailyPlan";
+import {day,time,number,pct,change,tone,swatch,orderRows} from "./portfolioDisplay.mjs";
+import {Summary,Allocation} from "./PortfolioSummary";
 
-const number = (v,digits=0) => Number.isFinite(v) ? v.toLocaleString("vi-VN",{maximumFractionDigits:digits}) : "—";
-const money = v => Number.isFinite(v) ? number(v)+" đ" : "—";
-const signed = v => (v>0?"+":"")+money(v);
-const pct = v => Number.isFinite(v) ? number(v,2)+"%" : "—";
-const change = v => (v>0?"+":"")+pct(v);
-const day = d => d?.split("-").reverse().join("/") || "—";
-const tone = v => v>0?"text-emerald-700":v<0?"text-rose-700":"text-stone-600";
-const card = "min-w-0 rounded-2xl border border-stone-300/70 bg-[#fffdf8] p-4 sm:p-5";
-const colors = ["#146954","#467da4","#b7792b","#7f6da7","#bc6971","#6b8a50","#328f97","#9d6746"];
-
-function Allocation({book,open}) {
-  if (!(book.nav>0)) return null;
-  const parts=book.rows.map((r,i)=>({symbol:r.symbol,pct:r.currentPct,color:colors[i%colors.length]}));
-  if(book.cash>0)parts.push({symbol:"Tiền mặt",pct:100*book.cash/book.nav,color:"#b1aba2",cash:true});
-  return <section className={card}>
-    <div className="flex flex-wrap gap-1 justify-between items-baseline">
-      <h3 className="font-semibold text-[#183e33]">Tỷ trọng trong tài sản</h3>
-      <span className="text-xs text-stone-600">Cổ phiếu và ETF {pct(100*book.value/book.nav)} · Tiền mặt {pct(100*book.cash/book.nav)}</span>
+function Positions({book,plan,session,select,viewAdvice,edit}){
+  const [sort,setSort]=useState({field:"",dir:1})
+  const rows=orderRows(book.rows,sort.field,sort.dir)
+  const columns=[["symbol","Mã","Số lượng"],["price","Thị giá","Giá vốn"],["amount","Giá trị","Lãi lỗ phiên"],["gain","Lãi lỗ","So với vốn"],["currentPct","Tỷ trọng","Hiện tại"],["","Cơ cấu","Chốt "+day(session.date).slice(0,5)]]
+  const sortBy=field=>setSort(old=>({field,dir:old.field===field?-old.dir:field==="symbol"?1:-1}))
+  const SortIcon=sort.dir===1?ArrowUp:ArrowDown
+  if(!rows.length)return <p className="p-5">Chưa có vị thế. <button className="wn-link" onClick={edit}>Thêm mã</button></p>
+  return <>
+    <div className="wn-table-wrap">
+      <table className="wn-positions" aria-label="Lãi lỗ, tỷ trọng và kế hoạch từng mã">
+        <thead><tr>{columns.map(([key,label,sub])=>
+          <th scope="col" key={label} aria-sort={key&&sort.field===key?(sort.dir===1?"ascending":"descending"):undefined}>
+            {key?<button onClick={()=>sortBy(key)} aria-label={"Sắp xếp theo "+label}>
+              {label}{sort.field===key?<SortIcon size={12}/>:<ArrowUpDown size={11}/>}
+            </button>:label}
+            <small>{sub}</small>
+          </th>)}</tr></thead>
+        <tbody>{rows.map(r=>{
+          const item=plan.rows.find(p=>p.symbol===r.symbol)
+          const color=swatch(plan.rows.indexOf(item))
+          const status=r.status||r.issue
+          return <tr key={r.symbol} onClick={()=>select(r.symbol)}>
+            <th scope="row">
+              <button type="button" aria-label={"Chi tiết "+r.symbol} aria-haspopup="dialog">
+                <i style={{background:color}}/><span>{r.symbol}<small>{number(r.quantity)} cp</small></span>
+              </button>
+            </th>
+            <td><b>{number(r.price)}</b>
+              <small>{number(r.buyPrice,2)}</small>
+              {status&&<span className="wn-old" title={status+" · "+day(r.last?.date)}>{r.issue?day(r.last?.date).slice(0,5):status}</span>}
+            </td>
+            <td className="wn-value"><b>{number(r.amount)}</b>
+              <small className={tone(r.dayGain)}>{r.dayGain==null?"—":(r.dayGain>0?"+":"")+number(r.dayGain)}</small></td>
+            <td className={tone(r.gain)}><b>{r.gain==null?"—":(r.gain>0?"+":"")+number(r.gain)}</b><small>{change(r.gainPct)}</small></td>
+            <td className="wn-barcell"><b>{pct(r.currentPct)}</b><span><i style={{width:(r.currentPct||0)+"%",background:color}}/></span></td>
+            <td>
+              <button type="button" className="wn-advice" aria-label={"Khuyến nghị "+r.symbol}
+                onClick={e=>{e.stopPropagation();viewAdvice(r.symbol)}}>
+                <span className={"wn-act wn-"+item.action}>{actionLabel(item)}</span>
+                <small>{item.afterPct!=null?<><ArrowRight size={12}/>{pct(item.afterPct)}</>:<>Chi tiết <ChevronRight size={12}/></>}</small>
+              </button>
+            </td>
+          </tr>
+        })}</tbody>
+      </table>
     </div>
-    <div className="flex h-3.5 rounded-md overflow-hidden my-3.5" aria-hidden="true">
-      {parts.map(p=><span key={p.symbol} style={{width:p.pct+"%",backgroundColor:p.color}} className="border-r border-white/60"/>)}
+    <div className="wn-table-note">
+      <span><Info size={14}/>Chọn mã để xem biểu đồ và ghi sổ. Chọn đề xuất để xem lý do.</span>
+      <span>Đơn vị VND</span>
     </div>
-    <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
-      {parts.map(p=><button key={p.symbol} disabled={p.cash} onClick={()=>open(p.symbol)}
-        className="flex items-center gap-1.5 hover:underline disabled:no-underline">
-        <span className="h-2.5 w-2.5 rounded-full" style={{backgroundColor:p.color}}/>
-        <b className="font-semibold">{p.symbol}</b> {pct(p.pct)}
-      </button>)}
-    </div>
-  </section>;
+  </>
 }
 
-function DataCell({label,children,className=""}) {
-  return <td className={"text-right min-w-0 lg:table-cell lg:px-3 lg:py-3 "+className}>
-    <span className="block lg:hidden text-xs text-stone-500 mb-1">{label}</span>{children}
-  </td>;
-}
-
-export default function HoldingsPanel({board,setup,open,edit,update,onSell,CloseDialog,busy,session}) {
+export default function HoldingsPanel({board,setup,open,edit,update,onSell,CloseDialog,busy,session,refresh,stamp,errors,cached,rules}) {
   const [closing,setClosing]=useState(null);
   const [error,setError]=useState("");
+  const [mode,setMode]=useState("book");
+  const [selected,select]=useState("");
   const feed=useIntraday(board,busy);
   const book=feed.view.book;
   const plan=dailyPlan(board,busy);
-  const advice=new Map(plan.rows.map(item=>[item.symbol,item]));
+  const chosen=feed.view.rows.find(r=>r.symbol===selected);
+  const current=book.rows.find(r=>r.symbol===selected);
   const viewAdvice=symbol=>{
-    const details=document.getElementById("advice-"+symbol);
-    if(!details)return;
-    details.open=true;
-    details.querySelector("summary")?.focus({preventScroll:true});
-    details.scrollIntoView({block:"start"});
+    setMode("plan");
+    requestAnimationFrame(()=>{
+      const details=symbol&&document.getElementById("advice-"+symbol);
+      if(details){
+        details.open=true;
+        details.querySelector("summary")?.focus({preventScroll:true});
+      }
+      (details||document.getElementById("wn-views"))?.scrollIntoView({block:details?"center":"start"});
+    });
   };
   const delayed=book.rows.filter(r=>r.issue);
-  const covered=book.rows.filter(r=>r.dayGain!=null);
-  const subtotal=covered.reduce((n,r)=>n+r.dayGain,0);
   const missing=book.rows.filter(r=>r.cost==null);
   const closePosition=(p,sellPrice,sellDate,cash)=>{
     try{
@@ -78,84 +100,43 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
       setClosing(null);
     }catch(e){setError(e.message)}
   };
-  return <>
+  return <div className="wn-dashboard">
     {closing&&<CloseDialog position={closing} account={setup.account} onSell={closePosition} message={error}
       onCancel={()=>setClosing(null)} onRemove={()=>{setClosing(null);edit()}}/>}
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-      <section className="min-w-0 rounded-2xl bg-[#183e33] text-white p-5 sm:col-span-2 xl:col-span-1">
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <h3>Tổng tài sản{book.partial||!feed.view.reliable?" tạm tính":""}</h3>
-          <span className="text-[#f3dda4] bg-white/10 px-2 py-1 text-xs rounded-md">{book.rows.length} mã</span>
-        </div>
-        <strong className="block text-2xl tracking-tight font-semibold my-2">{money(book.nav)}</strong>
-        <p className="text-xs leading-5 text-emerald-50">Chứng khoán {money(book.value)} · Tiền mặt {money(book.cash)}</p>
-      </section>
-      <section className={card}>
-        <h3 className="text-sm text-stone-600">Lãi lỗ so với giá vốn</h3>
-        <strong className={"block text-2xl tracking-tight font-semibold my-2 "+tone(book.gain)}>{signed(book.gain)}</strong>
-        <p className="text-xs text-stone-600 leading-5"><b className={tone(book.gainPct)}>{change(book.gainPct)}</b> · Vốn {money(book.cost)}</p>
-      </section>
-      <section className={card}>
-        <h3 className="text-sm text-stone-600">Lãi lỗ phiên {day(feed.view.clock.date).slice(0,5)}{covered.length<book.rows.length?" · "+covered.length+"/"+book.rows.length+" mã":""}</h3>
-        <strong className={"block text-2xl tracking-tight font-semibold my-2 "+tone(subtotal)}>{covered.length?signed(book.dayGain??subtotal):"—"}</strong>
-        <p className="text-xs text-stone-600 leading-5">{covered.length<book.rows.length?"Chỉ cộng các mã có giá đúng phiên và giá tham chiếu.":"So với giá tham chiếu, theo số lượng đang giữ."}</p>
-      </section>
-    </div>
-    {!!delayed.length&&!busy&&<p role="status" className="text-amber-900 bg-amber-50 border border-amber-200 px-4 py-2.5 rounded-xl text-xs">
-      {delayed.map(r=>r.symbol+" · "+(r.last?"giá ngày "+day(r.last.date):"thiếu giá")).join(", ")}.
-      {" "}{book.nav==null?"Chưa đủ giá để tính tổng tài sản và tỷ trọng.":"Dùng giá gần nhất để tính tài sản. Các mã này chưa tính vào lãi lỗ phiên."}
-    </p>}
-    <LivePanel feed={feed} board={board}/>
-    {!!missing.length&&<p className="text-sm text-amber-900">Chưa có giá vốn cho {missing.map(r=>r.symbol).join(", ")}. <button className="underline" onClick={edit}>Bổ sung giá vốn</button></p>}
-    <Allocation book={book} open={open}/>
-    <section className="min-w-0 rounded-2xl border border-stone-300/70 bg-[#fffdf8] overflow-hidden">
-      <div className="flex flex-wrap gap-2 items-center justify-between px-4 py-4">
-        <div><h3 className="font-semibold text-[#183e33]">Danh mục đang nắm giữ</h3>
-          <p className="text-xs text-stone-600 mt-1">Dùng giá khớp gần nhất hoặc giá đóng cửa khi thiếu dữ liệu. Cột kế hoạch theo phiên chốt {day(session.date)}. Đơn vị tiền là đồng.</p></div>
-        <button onClick={edit} className="text-sm text-[#183e33] font-medium underline underline-offset-4">Thêm hoặc sửa vị thế</button>
-      </div>
-      {book.rows.length===0?<p className="text-sm text-stone-500 px-4 pb-5">Chưa có mã nào đang nắm giữ.</p>:
-      <div className="overflow-x-auto">
-        <table className="block lg:table w-full text-sm lg:whitespace-nowrap">
-          <thead className="hidden lg:table-header-group bg-stone-100 text-xs text-stone-600">
-            <tr>{["Mã / ngày giá","Số lượng","Giá vốn","Thị giá","Giá trị","Tỷ trọng","Lãi lỗ phiên","Lãi lỗ tạm tính","Kế hoạch cuối phiên","Sổ bán"].map((h,i)=>
-              <th key={h} className={"px-3 py-3 font-medium "+(i?"text-right":"text-left")}>{h}</th>)}</tr>
-          </thead>
-          <tbody className="block lg:table-row-group">{book.rows.map(r=>
-            <tr key={r.symbol} className="grid grid-cols-3 gap-x-2 gap-y-3 px-4 py-4 border-t border-stone-200 lg:table-row hover:bg-stone-50">
-              <td className="lg:px-3 lg:py-3">
-                <button className="inline-flex items-center gap-0.5 font-bold text-[#183e33] hover:underline" onClick={()=>open(r.symbol)}>
-                  {r.symbol}<ArrowUpRight size={13}/></button>
-                <span className={"block text-xs "+(r.issue?"text-amber-800":"text-stone-500")}>{day(r.last?.date)}</span>
-              </td>
-              <DataCell label="Số lượng">{number(r.quantity)}</DataCell>
-              <DataCell label="Giá vốn">{number(r.buyPrice,2)}</DataCell>
-              <DataCell label="Thị giá" className="max-lg:text-left"><b>{number(r.price)}</b></DataCell>
-              <DataCell label="Giá trị">{number(r.amount)}</DataCell>
-              <DataCell label="Tỷ trọng"><b className="text-[#183e33]">{pct(r.currentPct)}</b></DataCell>
-              <DataCell label="Lãi lỗ phiên" className={"max-lg:text-left "+tone(r.dayGain)}>
-                {r.dayGain==null?"—":(r.dayGain>0?"+":"")+number(r.dayGain)}<span className="block text-xs">{change(r.dayPct)}</span>
-              </DataCell>
-              <DataCell label="Lãi lỗ tạm tính" className={tone(r.gain)}>
-                {r.gain==null?"—":(r.gain>0?"+":"")+number(r.gain)}<span className="block text-xs">{change(r.gainPct)}</span>
-              </DataCell>
-              <DataCell label="Kế hoạch cuối phiên">
-                {plan.ready?<button type="button" aria-label={"Khuyến nghị "+r.symbol} onClick={()=>viewAdvice(r.symbol)}
-                  className={"text-xs font-semibold underline underline-offset-4 "+tone(advice.get(r.symbol).action==="BUY"?1:advice.get(r.symbol).action==="SELL"?-1:0)}>
-                  {actionLabel(advice.get(r.symbol))}<span className="block pt-1">{pct(advice.get(r.symbol).afterPct)}</span>
-                </button>:"—"}
-              </DataCell>
-              <td className="text-right self-center max-lg:col-span-3 lg:px-3 lg:py-3">
-                {r.cost!=null?<button className="text-xs text-stone-600 underline underline-offset-4" aria-label={"Ghi nhận đã bán "+r.symbol}
-                  onClick={()=>{setError("");setClosing({...r,stock:{price:r.price??""}})}}>Ghi đã bán</button>:<button onClick={edit} className="underline text-xs">Sửa</button>}
-              </td>
-            </tr>
-          )}</tbody>
-        </table>
+    {chosen&&<QuoteDetail key={selected} row={chosen} feed={feed} market={board.market} intraday={mode==="flow"} close={()=>select("")} open={open} advice={viewAdvice}
+      record={current?.cost!=null?()=>{setError("");setClosing({...current,stock:{price:current.price??""}})}:null}/>}
+    <Summary board={board} feed={feed} edit={edit} open={open}/>
+    <div className="wn-alerts">
+      <Notice feed={feed} board={board}/>
+      {!!delayed.length&&!busy&&<div className="wn-delay" role="status"><TriangleAlert size={15}/>
+        <span>{delayed.map(r=>r.symbol+" · "+(r.last?"giá "+day(r.last.date).slice(0,5):"thiếu giá")).join(", ")}.
+        {" "}{book.nav==null?"Chưa tính được tài sản.":"Chưa tính vào lãi lỗ phiên."}</span>
       </div>}
-    </section>
-    <DailyPlan board={board} plan={plan} open={open} busy={busy} session={session}/>
-    <p className="flex gap-2 text-xs text-stone-600 leading-5"><ChartNoAxesCombined size={16} className="shrink-0"/>
-      Kế hoạch cuối phiên đồng bộ với Theo phiên sau 16h Việt Nam, kiểm tra mỗi 15 phút khi trang hiển thị. Lãi lỗ tạm tính theo giá vốn bình quân, chưa trừ chi phí bán. Cập nhật số dư sau giao dịch hoặc chia quyền.</p>
-  </>;
+    </div>
+    {!!missing.length&&<p className="wn-warn">Thiếu giá vốn {missing.map(r=>r.symbol).join(", ")}. <button className="underline" onClick={edit}>Bổ sung</button></p>}
+    <div className="wn-layout">
+      <section className="wn-box wn-main" id="wn-views">
+        <div className="wn-views" role="group" aria-label="Chế độ xem danh mục">
+          {[["book","Đang giữ",Rows3],["flow","Dòng tiền",ChartNoAxesCombined],["plan","Kế hoạch",Scale]].map(([key,label,Icon])=>
+            <button key={key} aria-pressed={mode===key} onClick={()=>setMode(key)}>
+              <Icon size={16}/>{label}{key==="book"&&<span>{book.rows.length}</span>}
+              {key==="flow"&&!!feed.view.alerts.length&&<span className="wn-ping">{feed.view.alerts.length}</span>}
+            </button>)}
+        </div>
+        <div hidden={mode!=="book"}><Positions book={book} plan={plan} session={session} select={select} viewAdvice={viewAdvice} edit={edit}/></div>
+        {mode==="flow"&&<LivePanel feed={feed} board={board} select={select}/>}
+        <div hidden={mode!=="plan"} className="wn-plan">
+          <DailyPlan board={board} plan={plan} open={open} busy={busy} session={session}/>
+        </div>
+        <div className="wn-daily">
+          <span>Chốt {day(session.date)} · CafeF{busy?" · Đang kiểm tra":cached?" · Đã lưu":stamp?" · "+time(stamp):""}</span>
+          <button type="button" disabled={busy} onClick={refresh}><RefreshCw size={13} className={busy?"animate-spin":""}/>Cập nhật giá đóng cửa</button>
+        </div>
+        {errors>0&&!busy&&<p role="alert" className="wn-warn m-3">Chưa tải được {errors} chuỗi giá cuối phiên. Giá đã lưu chỉ dùng để tham khảo.</p>}
+      </section>
+      <Allocation board={board} book={book} plan={plan} session={session} select={select} showPlan={()=>viewAdvice(null)}/>
+    </div>
+    {rules}
+    <p className="wn-foot">Giá Vietcap tự cập nhật khoảng 15 giây/lần trong phiên khi trang hiển thị. Kế hoạch dùng giá đóng cửa CafeF sau 16h. Lãi lỗ tạm tính theo giá vốn của các mã đang giữ, chưa trừ chi phí bán. Gợi ý tham khảo, không tự đặt lệnh.</p>
+  </div>;
 }

@@ -1,5 +1,6 @@
 "use client"
-import {useState} from "react"
+import {useEffect,useRef,useState} from "react"
+import DailyCharts from "./DailyCharts"
 import {Activity,Bell,ChartNoAxesCombined,RefreshCw,X} from "lucide-react"
 import {useMarketFeed} from "./useIntraday"
 import LiveChart from "./LiveChart"
@@ -13,31 +14,61 @@ const time=t=>t?new Date(t+7*3600000).toISOString().slice(11,19):"—"
 const flow=v=>!Number.isFinite(v)?"—":Math.abs(v)>0&&Math.abs(v)<1e7?(v>0?"+":"−")+"<0,01":signed(v/1e9)
 const button="inline-flex gap-2 items-center text-xs font-medium rounded-lg border border-stone-300 px-3 py-2 bg-white hover:bg-stone-50 disabled:opacity-60"
 
-function Detail({row,clock,now,serverOffset,close}) {
-  const tape=useMarketFeed(row.symbol,true,serverOffset)
-  return <div className="p-4 bg-stone-50 border-t border-stone-200">
-    <div className="flex justify-end gap-2 mb-2">
-      <button type="button" className={button} onClick={tape.reload} disabled={tape.busy}>
-        <RefreshCw size={13} className={tape.busy?"animate-spin":""}/>Tải lại biểu đồ</button>
-      <button type="button" aria-label="Đóng biểu đồ" className={button} onClick={close}><X size={14}/></button>
+export function QuoteDetail({row,feed,market,intraday,close,open,record,advice}) {
+  const ref=useRef(null)
+  const {clock}=feed.view
+  const [minute,showMinute]=useState(intraday||clock.active||!row.daily.bars.length)
+  const tape=useMarketFeed(minute?row.symbol:"",true,feed.serverOffset)
+  useEffect(()=>{
+    const dialog=ref.current
+    const focus=document.activeElement
+    dialog.showModal()
+    return ()=>{dialog.close();focus?.focus({preventScroll:true})}
+  },[])
+  return <dialog ref={ref} aria-labelledby="wn-quote-title" className="wn-dialog" onCancel={close}
+    onClick={e=>{if(e.target===ref.current)close()}}>
+    <div>
+      <div className="wn-dialog-top">
+        <h3 id="wn-quote-title">{row.symbol}</h3>
+        <span>{row.quantity?fmt(row.quantity)+" cp":"Theo dõi mua"}</span>
+        {minute&&<button type="button" className="wn-button" onClick={tape.reload} disabled={tape.busy} aria-label="Tải lại biểu đồ">
+          <RefreshCw size={16} className={tape.busy?"animate-spin":""}/></button>}
+        <button type="button" aria-label="Đóng biểu đồ" className="wn-button" onClick={close}><X size={18}/></button>
+      </div>
+      <div className="wn-detail-kpi">{[
+        [row.quote?"Giá khớp":"Giá gần nhất",fmt(row.price)+" đ"],["Ngày giá",date(row.last?.date)],
+        ["Giá trị khớp",row.quote?.value!=null?fmt(row.quote.value/1e9,2)+" tỷ":"—"],
+        ["Ngoại ròng · Vietcap",row.quote?.foreign!=null?flow(row.quote.foreign)+" tỷ":"—"]
+      ].map(([k,v])=><div key={k}>{k}<b>{v}</b></div>)}</div>
+      {row.status&&<p className="wn-warn">{row.status} · Kiểm tra ngày dữ liệu trước khi so sánh.</p>}
+      <div className="wn-switch wn-chart-switch" role="group" aria-label="Khung biểu đồ">
+        <button aria-pressed={!minute} onClick={()=>showMinute(false)}>Dòng tiền theo ngày</button>
+        <button aria-pressed={minute} onClick={()=>showMinute(true)}>Trong phiên · 1 phút</button>
+      </div>
+      {minute?<LiveChart symbol={row.symbol} data={tape.data} busy={tape.busy} error={tape.error}
+        reference={row.quote?.reference} now={feed.now} active={clock.active} expectedDate={clock.date}/>:
+        <DailyCharts symbol={row.symbol} bars={row.daily.bars} marketBars={market.bars}/>}
+      <div className="wn-dialog-actions">
+        <button className="wn-button" onClick={()=>{close();open(row.symbol)}}>Xem Theo phiên</button>
+        <button className="wn-button wn-primary" onClick={()=>{close();advice(row.symbol)}}>Kế hoạch cơ cấu</button>
+        {record&&<button className="wn-link" onClick={()=>{close();record()}}>Ghi đã bán toàn bộ</button>}
+      </div>
     </div>
-    <LiveChart symbol={row.symbol} data={tape.data} busy={tape.busy} error={tape.error}
-      reference={row.quote?.reference} now={now} active={clock.active} expectedDate={clock.date}/>
-  </div>
+  </dialog>
 }
 
-function Notice({feed,board}) {
+export function Notice({feed,board}) {
   const {view:v,busy,data,error}=feed
   const waiting=v.rows.filter(r=>r.quantity&&r.status).map(r=>r.symbol)
   const pending=v.rows.filter(r=>r.pending).map(r=>r.symbol)
   const message=error?"Mất kết nối với Vietcap. Tạm dừng cảnh báo và giữ giá gần nhất để đối chiếu.":
     !data&&busy?"Đang lấy giá và khối ngoại từ Vietcap…":
-    !v.clock.active?"Cảnh báo tạm nghỉ. Chỉ xét mua bán trong phiên khớp liên tục.":
+    !v.clock.active?"Cảnh báo mua bán tạm nghỉ ngoài giờ khớp liên tục.":
     !v.indexReady?"VN-Index trễ hoặc thiếu dữ liệu. Tạm ngừng cảnh báo mua bán.":
     !v.ready?"Đang xác minh dữ liệu cuối phiên. Tạm ngừng cảnh báo mua bán.":
     v.alerts.length?"Tín hiệu trong phiên":pending.length?"Chờ lượt khớp mới để xác nhận "+pending.join(", ")+".":"Chưa có mã nào xác nhận tín hiệu mua bán."
   const watch=v.clock.active&&v.ready
-  return <div className={"px-4 sm:px-5 py-3 text-sm border-t border-stone-200 "+(error||v.risk?"bg-amber-50":"bg-[#f1f5ee]")}>
+  return <div className={"wn-notice "+"px-4 sm:px-5 py-3 text-sm border-t border-stone-200 "+(error||v.risk?"bg-amber-50":"bg-[#f1f5ee]")}>
     <div role="status" aria-live="polite">
       <div className="flex gap-2 items-start text-[#183e33]"><Bell className="shrink-0 mt-0.5" size={16}/><span>{message}</span></div>
       {v.risk&&<p className="font-semibold text-rose-800 mt-2">Mức giảm so với mốc gốc đã chạm ngưỡng {fmt(board.limit)} đ. Dừng mua và rà soát rủi ro.</p>}
@@ -96,16 +127,14 @@ function Row({row:r,clock,selected,onSelect,peak}) {
   </tr>
 }
 
-export default function LivePanel({feed,board}){
+export default function LivePanel({feed,select}){
   const {view:v,busy,error,data}=feed
-  const [selected,pick]=useState("")
   const {clock,rows,index}=v
-  const chosen=rows.find(r=>r.symbol===selected)
   const peak=Math.max(1,...rows.map(r=>Math.abs(r.quote?.foreign||0)))
   const count=rows.filter(r=>r.quantity&&r.quote).length
   const showing=index?.date===clock.date
   const fresh=clock.active&&v.indexReady&&!error
-  return <section aria-label="Giá và dòng tiền trong phiên" className="min-w-0 rounded-2xl bg-[#fffdf8] border border-stone-300/70 overflow-hidden">
+  return <section aria-label="Giá và dòng tiền trong phiên" className="min-w-0 overflow-hidden">
     <div className="p-4 sm:px-5 flex flex-wrap justify-between items-center gap-3">
       <div>
         <div className="flex gap-2 items-center flex-wrap text-[#183e33]">
@@ -123,10 +152,9 @@ export default function LivePanel({feed,board}){
         <span className="text-xs text-stone-600 text-right">{clock.poll?"Tự kiểm tra 15 giây":"Giá phiên gần nhất"}
           <span className="block mt-1">{data?"Máy chủ "+time(data.asOf):"Giờ Việt Nam"}</span>
         </span>
-        <button type="button" className={button} disabled={busy} onClick={feed.reload}><RefreshCw size={14} className={busy?"animate-spin":""}/>Tải giá</button>
+
       </div>
     </div>
-    <Notice board={board} feed={feed}/>
     <div className="overflow-x-auto">
       <table className="w-full text-sm block lg:table">
         <thead className="hidden lg:table-header-group bg-stone-100 text-stone-600 text-xs">
@@ -134,13 +162,9 @@ export default function LivePanel({feed,board}){
             <th key={s} className={"px-3 py-2.5 font-medium "+(i?"text-right":"text-left pl-5")}>{s}</th>)}</tr>
         </thead>
         <tbody className="block lg:table-row-group">{rows.map(r=><Row key={r.symbol} row={r} clock={clock}
-          selected={r===chosen} peak={peak} onSelect={()=>{
-            pick(chosen===r?"":r.symbol)
-            if(chosen!==r)requestAnimationFrame(()=>document.getElementById("intraday-chart")?.scrollIntoView({block:"start"}))
-          }}/>)}</tbody>
+          selected={false} peak={peak} onSelect={()=>select(r.symbol)}/>)}</tbody>
       </table>
     </div>
-    {chosen&&<div id="intraday-chart"><Detail key={chosen.symbol} row={chosen} clock={clock} now={feed.now} serverOffset={feed.serverOffset} close={()=>pick("")}/></div>}
     <div className="px-4 sm:px-5 py-3 border-t border-stone-200 text-xs text-stone-600 leading-5">
       <p>Chọn mã để xem biểu đồ 1 phút và mua bán chủ động. Ngoại ròng là giá trị mua trừ bán của khối ngoại từ đầu phiên. Thanh ngang so sánh giữa các mã.</p>
       <details className="mt-1">

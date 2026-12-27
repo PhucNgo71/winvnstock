@@ -200,8 +200,10 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
   const open=s=>{setSelected(s);setEditing(false);scrollToChart.current=true;showDaily()};
   const edit=()=>{setEditing(true);setSaved(false);document.getElementById("portfolio-title")?.scrollIntoView({block:"start"})};
   const update=next=>{setSetup(next);setEditing(false);setSaved(true);if(next.quotesChanged)setRevision(n=>n+1)};
+  const dashboard=holdingsMode&&setup.configured;
+  const cached=Object.values(feed).some(s=>s?.fromCache);
   return <main className="space-y-4 tabular-nums min-w-0">
-    <div className="flex justify-between items-center flex-wrap gap-3">
+    {(!dashboard||editing)&&<div className="flex justify-between items-center flex-wrap gap-3">
       <div><h2 id="portfolio-title" className="text-2xl font-semibold tracking-tight text-[#183e33]">{holdingsMode?"My Holdings":"Dòng tiền theo phiên"}</h2>
         <p className="text-xs sm:text-sm text-stone-600 mt-1">{holdingsMode?"Dữ liệu cuối phiên ":"Phiên "}{date(session.date)} · CafeF · {busy?"Đang kiểm tra "+done+"/"+(setup.account.positions.length+1):"Kiểm tra "+(stamp?.toLocaleTimeString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit"})||"—")+" giờ Việt Nam"}</p>
       </div>
@@ -209,7 +211,7 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
         <button className={smallBtn} onClick={live.refresh} disabled={busy}><RefreshCw className={busy?"animate-spin":""} size={15}/>{holdingsMode?"Cập nhật giá đóng cửa":"Cập nhật"}</button>
         <button className={smallBtn} onClick={()=>{setEditing(!editing);setSaved(false)}} aria-expanded={editing}><Settings2 size={16}/>Số dư &amp; giới hạn</button>
       </div>
-    </div>
+    </div>}
     {setup.warning&&<p className="text-amber-800" role="alert">{setup.warning}</p>}
     {editing?<DailyAccount setup={setup} onChange={update} onClose={()=>setEditing(false)}/>:
       !setup.configured?<section className={tile+" flex flex-wrap gap-4 justify-between items-center"}>
@@ -219,10 +221,10 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
         {setup.report&&<button onClick={()=>setEditing(true)} className={smallBtn}>Thiết lập số dư</button>}
         <OpenButton onChange={update}/>
       </section>:saved&&<p role="status" className="text-sm text-emerald-800">Đã lưu trên trình duyệt này. Báo cáo tháng vẫn là ảnh chụp theo thời điểm.</p>}
-    {errors>0&&!busy&&<p role="alert" className="text-sm text-amber-900">Chưa tải được {errors} chuỗi giá. Nếu có, bản lưu cũ chỉ dùng để xem. Bấm Cập nhật để thử lại.</p>}
-    {!busy&&Object.values(feed).some(s=>s?.fromCache)&&<p className="text-xs text-stone-600">Có dùng giá đóng cửa CafeF {Object.values(feed).some(s=>s?.imported)?"từ bản sao riêng":"đã lưu"} cho phiên này. Bấm Cập nhật để kiểm tra lại nguồn.</p>}
-    {holdingsMode ? (setup.configured?<><HoldingsPanel board={board} session={session} busy={busy} setup={setup} open={open} edit={edit} update={update}
-        onSell={onSell} CloseDialog={CloseDialog}/><Rules budget={board.budget}/></>:
+    {!dashboard&&errors>0&&!busy&&<p role="alert" className="text-sm text-amber-900">Chưa tải được {errors} chuỗi giá. Nếu có, bản lưu cũ chỉ dùng để xem. Bấm Cập nhật để thử lại.</p>}
+    {!dashboard&&!busy&&cached&&<p className="text-xs text-stone-600">Có dùng giá đóng cửa CafeF {Object.values(feed).some(s=>s?.imported)?"từ bản sao riêng":"đã lưu"} cho phiên này. Bấm Cập nhật để kiểm tra lại nguồn.</p>}
+    {holdingsMode ? (setup.configured?<div hidden={editing}><HoldingsPanel board={board} session={session} busy={busy} setup={setup} open={open} edit={edit} update={update}
+        onSell={onSell} CloseDialog={CloseDialog} refresh={live.refresh} stamp={stamp} errors={errors} cached={cached} rules={<Rules budget={board.budget}/>}/></div>:
       legacy && <details className={tile}><summary className="cursor-pointer">Sổ thủ công cũ · Chưa đồng bộ, giá có thể là dữ liệu mẫu</summary>{legacy}</details>
     ) : <>
     {setup.configured&&<Summary board={board} setup={setup} session={session}/>}

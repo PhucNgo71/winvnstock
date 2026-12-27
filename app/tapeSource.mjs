@@ -53,6 +53,34 @@ function tradePrints(symbol, trades, now) {
   return prints.sort((a, b) => b.time - a.time).slice(0, tradeLimit);
 }
 
+// The feed is a rolling sample. A completed clock minute may be only
+// partially represented, so compare amounts solely within its sampled prints.
+function minuteMarkers(bars, prints, now) {
+  const minutes = new Map();
+  for (const {time, side, value} of prints) {
+    const start = time - time % 60000;
+    if (start + 60000 > now) continue;
+    const group = minutes.get(start) ?? {buy: 0, sell: 0, total: 0, count: 0, classified: 0};
+    group.total += value;
+    group.count++;
+    if (side !== "unknown") {
+      group[side] += value;
+      group.classified++;
+    }
+    minutes.set(start, group);
+  }
+  const markers = [];
+  for (const {time} of bars) {
+    const group = minutes.get(time);
+    if (!group || group.classified < 3) continue;
+    const {buy, sell, total, count, classified} = group;
+    const side = buy > sell ? "buy" : "sell";
+    const value = group[side];
+    if (value / total >= 0.6) markers.push({time, side, value, total, count, classified});
+  }
+  return markers;
+}
+
 export function normalizeTape(symbol, chart, trades, now = Date.now()) {
   if (!validSymbol(symbol)) throw Error("Mã chứng khoán không hợp lệ.");
   const allBars = priceBars(symbol, chart, now);
@@ -69,7 +97,8 @@ export function normalizeTape(symbol, chart, trades, now = Date.now()) {
     if (!Number.isSafeInteger(tape.buy + tape.sell + tape.unknown)) tape = null;
   }
   if (!bars.length && !tape) throw Error("Dữ liệu khớp lệnh không hợp lệ.");
-  return {symbol, asOf, date, bars, tape};
+  const markers = tape ? minuteMarkers(bars, prints, now) : [];
+  return {symbol, asOf, date, bars, tape, markers};
 }
 
 async function post(path, payload, signal) {
