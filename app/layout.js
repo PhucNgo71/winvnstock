@@ -1,22 +1,15 @@
-import { Inter, Cormorant_Garamond } from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-cormorant",
-});
-
 export const metadata = {
-  title: "Ledger — Vietnam Equity Tracker",
-  description: "Track Vietnamese stocks and discover potential picks",
+  title: "WinVNstock · Dòng tiền và danh mục",
+  description: "Xem dòng tiền theo tháng và so sánh cổ phiếu Việt Nam với VN-Index.",
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
-      <body className={`${inter.variable} ${cormorant.variable}`}>
+    <html lang="vi">
+      <body>
         {children}
       </body>
     </html>

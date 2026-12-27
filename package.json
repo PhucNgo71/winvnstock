@@ -1,5 +1,5 @@
 {
-  "name": "stock-tracker-v2",
+  "name": "winvnstock",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -8,15 +8,16 @@
     "start": "next start"
   },
   "dependencies": {
-    "next": "15.0.7",
+    "lucide-react": "0.456.0",
+    "next": "15.5.31",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "recharts": "2.12.7",
-    "lucide-react": "0.456.0"
+    "react-is": "19.3.1",
+    "recharts": "2.15.4"
   },
   "devDependencies": {
-    "tailwindcss": "3.4.14",
+    "autoprefixer": "10.4.20",
     "postcss": "8.4.47",
-    "autoprefixer": "10.4.20"
+    "tailwindcss": "3.4.14"
   }
 }

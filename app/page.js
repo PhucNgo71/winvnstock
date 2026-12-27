@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useMemo, useEffect } from "react";
+import MonthlyReport from "./MonthlyReport";
 import {
   ResponsiveContainer, Tooltip, BarChart, Bar, Cell, XAxis, YAxis,
   LineChart, Line, Legend, ReferenceLine,
@@ -37,16 +38,23 @@ function clearCustomPrices() {
 // ============================================================================
 // SOLD — localStorage helpers
 // ============================================================================
-function loadSoldPositions() {
-  if (typeof window === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem("ledger-sold") || "[]");
-  } catch { return []; }
-}
-
-function saveSoldPositions(positions) {
-  if (typeof window === "undefined") return;
-  try { localStorage.setItem("ledger-sold", JSON.stringify(positions)); } catch {}
+function useLedgerList(key, initial) {
+  const [items, setItems] = useState(initial);
+  const [original, setOriginal] = useState(null);
+  useEffect(() => {
+    try {
+      const text = localStorage.getItem(key);
+      const list = text === null ? initial : JSON.parse(text);
+      if (!Array.isArray(list)) return;
+      setItems(list);
+      setOriginal({ list });
+    } catch { /* Leave unreadable data untouched. */ }
+  }, [key]);
+  useEffect(() => {
+    if (!original || items === original.list) return;
+    try { localStorage.setItem(key, JSON.stringify(items)); } catch {}
+  }, [key, items, original]);
+  return [items, setItems];
 }
 
 function EditablePrice({ symbol, currentPrice, onUpdate, className = "" }) {
@@ -1116,18 +1124,10 @@ function FlowView() {
 // ROOT APP
 // ============================================================================
 export default function StockTrackerApp() {
-  const [tab, setTab] = useState("holdings");
-  const [holdings, setHoldings] = useState(() => {
-    if (typeof window === "undefined") return SAMPLE_HOLDINGS;
-    try { const saved = localStorage.getItem("ledger-holdings"); return saved ? JSON.parse(saved) : SAMPLE_HOLDINGS; }
-    catch { return SAMPLE_HOLDINGS; }
-  });
-  const [watchlist, setWatchlist] = useState(() => {
-    if (typeof window === "undefined") return ["MWG", "ACB", "DGC"];
-    try { const saved = localStorage.getItem("ledger-watchlist"); return saved ? JSON.parse(saved) : ["MWG", "ACB", "DGC"]; }
-    catch { return ["MWG", "ACB", "DGC"]; }
-  });
-  const [soldPositions, setSoldPositions] = useState(() => loadSoldPositions());
+  const [tab, setTab] = useState("monthly");
+  const [holdings, setHoldings] = useLedgerList("ledger-holdings", SAMPLE_HOLDINGS);
+  const [watchlist, setWatchlist] = useLedgerList("ledger-watchlist", ["MWG", "ACB", "DGC"]);
+  const [soldPositions, setSoldPositions] = useLedgerList("ledger-sold", []);
   const [priceVersion, setPriceVersion] = useState(0);
 
   useEffect(() => {
@@ -1137,18 +1137,6 @@ export default function StockTrackerApp() {
     }
     setPriceVersion(v => v + 1);
   }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try { localStorage.setItem("ledger-holdings", JSON.stringify(holdings)); } catch {}
-  }, [holdings]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try { localStorage.setItem("ledger-watchlist", JSON.stringify(watchlist)); } catch {}
-  }, [watchlist]);
-
-  useEffect(() => { saveSoldPositions(soldPositions); }, [soldPositions]);
 
   const handlePriceUpdate = (symbol, newPrice) => {
     if (UNIVERSE[symbol]) { UNIVERSE[symbol].price = newPrice; setPriceVersion(v => v + 1); }
@@ -1167,31 +1155,39 @@ export default function StockTrackerApp() {
     <div className="min-h-screen bg-[#faf6ee] text-stone-800" style={{ fontFamily: '"Inter", system-ui, sans-serif' }}>
       <div className="fixed inset-0 pointer-events-none opacity-[0.015]"
         style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 200 200\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.9\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23n)\'/%3E%3C/svg%3E")' }}/>
-      <div className="relative max-w-[1400px] mx-auto px-8 py-6">
-        <header className="flex items-center justify-between pb-5 mb-6 border-b border-stone-300/60">
-          <div className="flex items-baseline gap-3">
-            <h1 className="font-serif text-3xl text-amber-800/90 tracking-wider" style={SERIF}>LEDGER</h1>
-            <span className="text-stone-500 text-xs tracking-[0.3em] uppercase">Vietnam Equity Tracker</span>
+      <div className="relative max-w-[1400px] mx-auto px-4 sm:px-8 py-5">
+        <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-300/60">
+          <div className="flex items-center gap-3">
+            <img src="/icon.svg" width="35" height="35" alt="" />
+            <h1 className="font-serif text-3xl font-bold text-[#183e33] tracking-tight">WinVNstock</h1>
+            <span className="hidden sm:block text-stone-500 text-xs tracking-[0.18em] uppercase">Chứng khoán Việt Nam</span>
           </div>
-          <div className="flex items-center gap-4 text-sm text-stone-500">
+          {tab === "monthly" ? <span className="text-xs text-stone-600">Dữ liệu trên thiết bị</span> : <div className="flex flex-wrap items-center gap-4 text-xs text-stone-500">
             <button onClick={handleResetPrices} className="text-stone-500 hover:text-rose-700 tracking-wider transition-colors">RESET PRICES</button>
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500"/>
               <span className="tracking-wider text-amber-700">CLICK PRICES TO EDIT</span>
             </div>
-          </div>
+          </div>}
         </header>
 
-        <nav className="flex gap-1 mb-8 border-b border-stone-300/40 overflow-x-auto">
+        <nav className="flex gap-1 mt-2 mb-5 border-b border-stone-300/40 overflow-x-auto">
+          <Tab active={tab === "monthly"} onClick={() => setTab("monthly")} icon={Activity}>Dòng tiền tháng</Tab>
           <Tab active={tab === "holdings"}  onClick={() => setTab("holdings")}  icon={Briefcase}>My Holdings</Tab>
           <Tab active={tab === "watchlist"} onClick={() => setTab("watchlist")} icon={Eye}>Watchlist</Tab>
           <Tab active={tab === "discover"}  onClick={() => setTab("discover")}  icon={Compass}>Discover</Tab>
-          <Tab active={tab === "flow"}      onClick={() => setTab("flow")}      icon={Activity}>Market Flow</Tab>
+          <Tab active={tab === "flow"}      onClick={() => setTab("flow")}      icon={Activity}>Mô phỏng</Tab>
           <Tab active={tab === "sold"}      onClick={() => setTab("sold")}      icon={DollarSign}>
             Sold {soldPositions.length > 0 && <span className="ml-1 px-1.5 py-0.5 bg-amber-50 text-amber-700 text-[11px] rounded-sm">{soldPositions.length}</span>}
           </Tab>
         </nav>
 
+        {tab === "monthly" ? <MonthlyReport/> : (
+          <div className="mb-5 border-l-2 border-amber-600 pl-3 text-sm text-amber-900">
+            {tab === "flow" ? "Dòng tiền ở đây được tạo ngẫu nhiên để minh họa." : "Đây là sổ theo dõi thủ công. Giá mặc định, điểm số và các chỉ số có thể là dữ liệu mẫu."}
+            {" "}<button className="underline" onClick={() => setTab("monthly")}>Xem báo cáo theo tháng</button>
+          </div>
+        )}
         {tab === "holdings"  && <HoldingsView key={priceVersion} holdings={holdings} onAdd={(h) => setHoldings(p => [...p, h])} onRemove={(id) => setHoldings(p => p.filter(x => x.id !== id))} onSell={handleSell} onPriceUpdate={handlePriceUpdate}/>}
         {tab === "watchlist" && <WatchlistView key={priceVersion} watchlist={watchlist} onAdd={(s) => setWatchlist(p => [...p, s])} onRemove={(s) => setWatchlist(p => p.filter(x => x !== s))} onPriceUpdate={handlePriceUpdate}/>}
         {tab === "discover"  && <DiscoverView key={priceVersion}/>}
@@ -1199,8 +1195,8 @@ export default function StockTrackerApp() {
         {tab === "sold"      && <SoldView soldPositions={soldPositions} onClear={() => { if (confirm("Clear all sold positions?")) setSoldPositions([]); }}/>}
 
         <footer className="mt-12 pt-5 border-t border-stone-300/60 flex items-center justify-between text-xs text-stone-500 tracking-wider uppercase">
-          <span>Manual price entry · Saved locally</span>
-          <span>Ledger · Vietnam Markets</span>
+          <span>Lưu trong trình duyệt</span>
+          <span>WinVNstock</span>
         </footer>
       </div>
     </div>
