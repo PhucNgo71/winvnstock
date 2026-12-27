@@ -4,6 +4,7 @@ import DailyCharts from "./DailyCharts"
 import {Activity,Bell,ChartNoAxesCombined,RefreshCw,X} from "lucide-react"
 import {useMarketFeed} from "./useIntraday"
 import LiveChart from "./LiveChart"
+import {models} from "./strategyGroups.mjs"
 
 const fmt=(n,d=0)=>Number.isFinite(n)?n.toLocaleString("vi-VN",{maximumFractionDigits:d}):"—"
 const signed=(n,unit="")=>Number.isFinite(n)?(n>0?"+":"")+fmt(n,2)+unit:"—"
@@ -14,11 +15,40 @@ const time=t=>t?new Date(t+7*3600000).toISOString().slice(11,19):"—"
 const flow=v=>!Number.isFinite(v)?"—":Math.abs(v)>0&&Math.abs(v)<1e7?(v>0?"+":"−")+"<0,01":signed(v/1e9)
 const button="inline-flex gap-2 items-center text-xs font-medium rounded-lg border border-stone-300 px-3 py-2 bg-white hover:bg-stone-50 disabled:opacity-60"
 
-export function QuoteDetail({row,feed,market,intraday,close,open,record,advice,strategy,dailyFirst}) {
+const previewActions={
+  buy:["▲ Mua","bg-emerald-800 text-white"],sell:["▼ Bán","bg-rose-800 text-white"],
+  hold:["Giữ","bg-blue-100 text-blue-950"],wait:["Đứng ngoài","bg-white text-slate-800"],
+  missing:["Chờ dữ liệu","bg-amber-100 text-amber-950"]
+}
+
+function PreviewStrip({preview}) {
+  return <details className="rounded-lg border border-amber-300 bg-amber-50 text-xs text-slate-800">
+    <summary className="cursor-pointer list-none flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
+      <span className="font-semibold text-amber-950">Tạm tính{preview.time&&" · "+time(preview.time)} · Chốt 16h</span>
+      <span className="flex flex-wrap gap-1.5 max-sm:order-last max-sm:w-full" role="status">
+        {models.map(id=>{
+          const {action,weight}=preview[id]
+          const [label,style]=previewActions[action]
+          return <span key={id} className={"rounded-md px-2 py-1 font-semibold "+style}>
+            {id} · {preview[id].pending?"Chờ T+2":label}{Number.isFinite(weight)&&" "+percent(weight)}
+          </span>
+        })}
+      </span>
+      <span className="ml-auto font-semibold underline text-amber-950">Lý do</span>
+    </summary>
+    <div className="px-3 pb-2 leading-5">
+      {preview.issue?<p>{preview.issue}</p>:models.map(id=><p key={id}><b>{id}</b> · {preview[id].reason}</p>)}
+      <p>Ước tính cho {date(preview.date)} có thể thay đổi trước 16h. Chỉ tín hiệu đã chốt được ghi vào lịch sử.</p>
+    </div>
+  </details>
+}
+
+export function QuoteDetail({row,feed,market,intraday,close,open,record,advice,strategy,dailyFirst,preview}) {
   const ref=useRef(null)
   const {clock}=feed.view
   const [minute,showMinute]=useState(!dailyFirst&&(intraday||clock.active||!row.daily.bars.length))
   const tape=useMarketFeed(minute?row.symbol:"",true,feed.serverOffset)
+  const estimate=preview?.symbol===row.symbol&&preview.date===clock.date?preview:null
   useEffect(()=>{
     const dialog=ref.current
     const focus=document.activeElement
@@ -41,11 +71,12 @@ export function QuoteDetail({row,feed,market,intraday,close,open,record,advice,s
         ["Ngoại ròng · Vietcap",row.quote?.foreign!=null?flow(row.quote.foreign)+" tỷ":"—"]
       ].map(([k,v])=><div key={k}>{k}<b>{v}</b></div>)}</div>
       {row.status&&<p className="wn-warn">{feed.error?"Đang dùng giá đã lưu":row.status} · Kiểm tra ngày dữ liệu trước khi so sánh.</p>}
+      {estimate&&<PreviewStrip preview={estimate}/>}
       <div className="wn-switch wn-chart-switch" role="group" aria-label="Khung biểu đồ">
         <button aria-pressed={!minute} onClick={()=>showMinute(false)}>Dòng tiền theo ngày</button>
         <button aria-pressed={minute} onClick={()=>showMinute(true)}>Trong phiên · 1 phút</button>
       </div>
-      {minute?<LiveChart symbol={row.symbol} data={tape.data} busy={tape.busy} error={tape.error}
+      {minute?<LiveChart symbol={row.symbol} data={tape.data} busy={tape.busy} error={tape.error} preview={estimate}
         reference={row.quote?.reference} now={feed.now} active={clock.active} expectedDate={clock.date}/>:
         <DailyCharts symbol={row.symbol} bars={row.daily.bars} marketBars={market.bars} strategy={strategy}/>}
       <div className="wn-dialog-actions">
@@ -70,7 +101,8 @@ export function Notice({feed,board}) {
   const watch=v.clock.active&&v.ready
   return <div className={"wn-notice "+"px-4 sm:px-5 py-3 text-sm border-t border-stone-200 "+(error||v.risk?"bg-amber-50":"bg-[#f1f5ee]")}>
     <div role="status" aria-live="polite">
-      <div className="flex gap-2 items-start text-[#183e33]"><Bell className="shrink-0 mt-0.5" size={16}/><span>{message}</span></div>
+      <div className="flex gap-2 items-start text-[#183e33]"><Bell className="shrink-0 mt-0.5" size={16}/><span>
+        {v.clock.date!==v.clock.closeDate&&<b>Thuật toán gốc · </b>}{message}</span></div>
       {v.risk&&<p className="font-semibold text-rose-800 mt-2">Mức giảm so với mốc gốc đã chạm ngưỡng {fmt(board.limit)} đ. Dừng mua và rà soát rủi ro.</p>}
       {!!v.alerts.length&&<div className="mt-2 flex flex-wrap gap-2">
         {v.alerts.map(a=><p key={a.symbol} className={"rounded-lg bg-white px-3 py-2 "+tone(a.action==="SELL"?-1:1)}>

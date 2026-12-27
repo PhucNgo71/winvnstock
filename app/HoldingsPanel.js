@@ -1,8 +1,9 @@
 "use client";
-import {useState} from "react";
+import {useMemo,useState} from "react";
 import {ArrowDown,ArrowUp,ArrowUpDown,ArrowRight,ChartNoAxesCombined,ChevronRight,Rows3,Scale,RefreshCw,Info,TriangleAlert,GitCompareArrows} from "lucide-react";
 import StrategyPanel,{StrategyNotice} from "./StrategyPanel";
 import {comparison} from "./strategyAllocation.mjs";
+import {previewStrategies} from "./strategyPreview.mjs";
 import {useIntraday} from "./useIntraday";
 import LivePanel,{Notice,QuoteDetail} from "./LivePanel";
 import {saveSetup} from "./useDaily";
@@ -73,6 +74,9 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
   const book=feed.view.book;
   const plan=dailyPlan(board,busy);
   const summary=comparison(feed.view,plan,strategies);
+  const preview=useMemo(()=>previewStrategies(strategies,feed.data,feed.now,feed.paused||feed.error),
+    [strategies,feed.data,feed.now,feed.paused,feed.error]);
+  const estimate=preview&&{...comparison(feed.view,plan,preview),preview};
   const compare=summary.rows.length>0;
   const mode=requestedMode==="models"&&!compare?"book":requestedMode;
   const showModels=mode==="models"&&compare;
@@ -110,7 +114,7 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
     {closing&&<CloseDialog position={closing} account={setup.account} onSell={closePosition} message={error}
       onCancel={()=>setClosing(null)} onRemove={()=>{setClosing(null);edit()}}/>}
     {chosen&&<QuoteDetail key={selected} row={chosen} feed={feed} market={board.market} intraday={mode==="flow"} close={()=>select("")} open={open} advice={viewAdvice}
-      dailyFirst={showModels} strategy={strategies.rows[selected]}
+      dailyFirst={showModels&&!preview} strategy={strategies.rows[selected]} preview={preview?.rows[selected]}
       record={current?.cost!=null?()=>{setError("");setClosing({...current,stock:{price:current.price??""}})}:null}/>}
     <Summary board={board} feed={feed} edit={edit} open={open}/>
     <div className="wn-alerts">
@@ -128,10 +132,12 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
             <button key={key} aria-pressed={mode===key} onClick={()=>setMode(key)}>
               <Icon size={16}/>{label}{key==="book"&&<span>{book.rows.length}</span>}
               {key==="flow"&&!!feed.view.alerts.length&&<span className="wn-ping">{feed.view.alerts.length}</span>}
+              {key==="models"&&!!estimate?.signals.length&&<span className="wn-ping">{estimate.signals.length}</span>}
             </button>)}
         </div>
-        {compare&&!showModels&&<StrategyNotice summary={summary} busy={strategies.busy} show={()=>setMode("models")}/>}
-        {showModels&&<StrategyPanel summary={summary} session={session} select={select} viewAdvice={viewAdvice} busy={strategies.busy} refresh={refresh}/>}
+        {compare&&!showModels&&<StrategyNotice summary={summary} estimate={estimate} busy={strategies.busy} show={()=>setMode("models")}/>}
+        {showModels&&<StrategyPanel summary={summary} estimate={estimate} session={session} select={select} viewAdvice={viewAdvice}
+          busy={strategies.busy} refresh={()=>{refresh();if(preview)feed.reload()}}/>}
         <div hidden={mode!=="book"}><Positions book={book} plan={plan} session={session} select={select} viewAdvice={viewAdvice} edit={edit}/></div>
         {mode==="flow"&&<LivePanel feed={feed} board={board} select={select}/>}
         <div hidden={mode!=="plan"} className="wn-plan">

@@ -7,7 +7,12 @@ export function comparison(view,plan,strategies){
   // A halted name can retain its last valuation in the official closing book.
   const live=clock.active&&view.reliable
   const closing=!clock.active&&clock.date===clock.closeDate&&plan.ready
-  const valid=Number.isFinite(book.nav)&&book.nav>0&&(live||closing)
+  // For a break or post-ATC snapshot every held name must be covered by
+  // that same observation. Unverified or unrelated positions block the NAV.
+  const frozen=!clock.active&&clock.date!==clock.closeDate&&strategies.date===clock.date&&
+    !!strategies.asOf&&view.rows.every(p=>!p.quantity||(!p.issue&&p.quote?.time>0&&
+      p.quote.date===clock.date&&p.quote.time===strategies.rows[p.symbol]?.time))
+  const valid=Number.isFinite(book.nav)&&book.nav>0&&!!(live||closing||frozen)
   const rows=[]
   for(const position of view.rows){
     const {symbol,currentPct}=position

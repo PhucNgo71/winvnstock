@@ -181,7 +181,12 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
   const live=useDaily(setup?.account,revision);
   const {feed,session,busy,stamp}=live;
   const board=useMemo(()=>setup&&buildBoard(setup.account,feed,session,setup.configured),[feed,setup,session]);
-  const strategies=useStrategies(board,session,busy,stamp);
+  // Between ATC and 16h the plan stays paused. A preview can still use the
+  // preceding complete session, verified independently of today's prints.
+  const modelSession=useMemo(()=>session.pending?{...session,pending:false}:session,[session]);
+  const modelBoard=useMemo(()=>setup&&session.pending?
+    buildBoard(setup.account,feed,modelSession,setup.configured):board,[board,session,modelSession,setup,feed]);
+  const strategies=useStrategies(modelBoard,modelSession,busy,stamp);
   const refresh=()=>{live.refresh();strategies.refresh()};
   useEffect(()=>{
     setSetup(localSetup());

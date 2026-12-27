@@ -56,5 +56,5 @@ export function useStrategies(board,session,busy,stamp){
       localStorage.setItem(key,JSON.stringify(prior))
     }catch{}
   },[result,loading,enabled])
-  return {rows:result.rows,busy:loading,refresh:()=>retry(n=>n+1)}
+  return {rows:result.rows,basis:result.basis,busy:loading,refresh:()=>retry(n=>n+1)}
 }

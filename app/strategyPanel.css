@@ -40,14 +40,33 @@
 .sc-footer .wn-link {margin-left:6px}
 .sc-footer summary {color:var(--teal);cursor:pointer;font-weight:650}
 .sc-notice {background:#fff4dd;color:#803109;font-weight:600}
+.sc-schedule,.sc-views,.sc-preview{padding:8px 20px;font-size:12px}
+.sc-schedule,.sc-views{color:#234c63;background:#eef5f9;border-top:1px solid #d3e4ed}
+.sc-views{display:flex;gap:6px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.sc-views>div{display:flex;gap:3px;border:1px solid #adc8d6;border-radius:9px;padding:2px;background:white}
+.sc-views button{border-radius:6px;font-weight:650;padding:6px 11px}
+.sc-views button[aria-pressed=true]{background:#164461;color:#fff}
+.sc-views button:first-child[aria-pressed=true]{background:#914005}
+.sc-preview,.wn-compare-link.sc-intraday{background:#fff6e4;color:#763606;border-bottom:1px solid #f5d299}
+.sc-preview>div{font-weight:650}
+.sc-preview p{margin-top:3px;color:#654723}
+.sc-intraday:hover{background:#fff0d2}
+.sc-intraday span>b{color:#813903}
+.sc-pill{display:inline-block;padding:3px 7px;margin:2px 4px 2px 0;border-radius:5px;white-space:nowrap}
+.sc-pill.sc-buy,.sc-pill.sc-sell{color:white}
+.sc-pill.sc-buy{background:#00674b}
+.sc-pill.sc-sell{background:#ae1734}
+.sc-model.sc-est-buy{background:#d5f6e6;color:#004631}
+.sc-model.sc-est-sell{background:#ffe0e6;color:#86162b}
+.sc-stats{grid-column:1/-1;font-weight:600;color:#164461;margin-bottom:-5px}
 @media(max-width:760px){
   .wn-views.wn-tabs-four{padding:0 12px;gap:8px;justify-content:space-between}
   .sc-grid{padding:0 6px}
   .sc-detail{gap:10px;grid-template-columns:1fr 1fr}
-  .wn-compare-link{padding:8px 12px}
+  .wn-compare-link,.sc-schedule,.sc-views,.sc-preview{padding:8px 12px}
 }
 @media(max-width:625px){
-  .wn-views.wn-tabs-four button>svg,.wn-views.wn-tabs-four button:first-child span{display:none}
+  .wn-views.wn-tabs-four button>svg,.wn-views.wn-tabs-four button:first-child span,.wn-views.wn-tabs-four button:last-child span{display:none}
   .wn-views.wn-tabs-four button{font-size:12px;white-space:nowrap}
   .wn-compare-link{display:grid;grid-template-columns:1fr auto;gap:2px 8px}
   .wn-compare-link>svg,.sc-label{display:none}

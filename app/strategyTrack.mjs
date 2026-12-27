@@ -116,7 +116,7 @@ export function followModel(symbol,model,series,prev){
 }
 const disabled=reason=>({action:"missing",weight:null,reason})
 export function strategyView({snapshot,board,session,stored={},busy=false,error=false}){
-  const result={},save={}
+  const result={},save={},states={}
   const {date}=session
   const feedOK=snapshot?.date===date&&snapshot.series&&validDay(date)&&Number.isFinite(Date.parse(snapshot.fetchedAt))&&
     sessionAt(Date.parse(snapshot.fetchedAt)).date===date
@@ -137,6 +137,14 @@ export function strategyView({snapshot,board,session,stored={},busy=false,error=
       Math.abs(latest.price/row.last.close-1)>.005?"Giá hai nguồn chưa khớp":
       !(latest.indexMA50>0&&latest.ma20>0)?"Thiếu lịch sử giá":""
     slot.issue=issue
+    states[s]={}
+    // On resumption only the verified last trading day can seed a preview.
+    if(input&&halted(s,date)&&row.last?.date===anchor&&row.last.close>0){
+      const price=input.stocks[s]?.find(bar=>bar?.date===anchor)?.c
+      if(price>0&&Math.abs(price/row.last.close-1)<=.005){
+        for(const model of models)states[s][model]={date:anchor,events:[]}
+      }
+    }
     if(!issue){
       slot.metrics=latest
       const fresh=input.stocks[s].filter(b=>b&&b.date>archive.dates.at(-1)).map(b=>({date:b.date,price:b.c}))
@@ -155,10 +163,13 @@ export function strategyView({snapshot,board,session,stored={},busy=false,error=
       }
       const {status,events,checkpoint}=followModel(s,model,signals,prior)
       slot[model]=status||disabled("Thiếu dữ liệu để xác minh trạng thái")
+      // Keep today's verified state in memory for independent what-if bars.
+      // The persisted checkpoint above still ends one session earlier.
+      if(status)states[s][model]={date,events}
       slot.events.push(...events)
       if(checkpoint)(save[s]??={})[model]=checkpoint
     }
     slot.events.sort((a,b)=>a.date.localeCompare(b.date)||a.model.localeCompare(b.model))
   }
-  return {rows:result,save}
+  return {rows:result,save,basis:marketOK&&!board.market.issue?{input,states}:null}
 }

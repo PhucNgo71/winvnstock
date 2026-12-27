@@ -1,5 +1,9 @@
+import {marketClock} from "./intraday.mjs";
+import {groups} from "./strategyGroups.mjs";
+
 const BASE = "https://trading.vietcap.com.vn/api/price/";
 const INDEX = "VNINDEX";
+const PEERS = [...new Set(Object.values(groups).flat())];
 const positive = value => Number.isFinite(value) && value > 0 ? value : null;
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const tag = value => typeof value === "string" && value.length <= 64 ? value : null;
@@ -63,18 +67,52 @@ async function load(path, symbols, signal) {
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ symbols }),
   });
-  if (!response.ok) throw Error("Vietcap không phản hồi thành công.");
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw Object.assign(Error("Vietcap không phản hồi thành công."), {status: response.status});
+  }
   const rows = await response.json();
   if (!Array.isArray(rows)) throw Error("Định dạng bảng giá không hợp lệ.");
   return rows;
 }
 
+async function stockBatch(symbols, includePeers, signal) {
+  // The client can request at most 24 names. Only this fixed basket can be
+  // appended. Use the same quote observation when a peer is also a holding.
+  const names = includePeers ? [...new Set([...symbols, ...PEERS])] : symbols;
+  const batchSignal = includePeers ? AbortSignal.any([signal, AbortSignal.timeout(4500)]) : signal;
+  let quotes = [];
+  try {
+    quotes = normalizeQuotes(await load("symbols/getList", names, batchSignal), names);
+  } catch (err) {
+    if (!includePeers || [401,403,429].includes(err.status)) return [];
+  }
+  // If the larger request was rejected or truncated, recover only missing
+  // requested quotes within the original deadline. Peers can remain partial.
+  if (includePeers && !signal.aborted) {
+    const missing = symbols.filter(s => !quotes.some(q => q.symbol === s));
+    if (missing.length) {
+      const rows = await load("symbols/getList", missing, signal).catch(() => []);
+      quotes.push(...normalizeQuotes(rows, missing));
+    }
+  }
+  return quotes;
+}
+
 export async function fetchLive(symbols) {
   if (!validSymbols(symbols)) throw Error("Danh sách mã không hợp lệ.");
+  const clock = marketClock(Date.now());
+  // Also serve the last snapshot at lunch and after ATC, until the daily cut.
+  const includePeers = clock.date !== clock.closeDate && symbols.some(s => Object.hasOwn(groups, s));
   const signal = AbortSignal.timeout(9000);
-  const [quotes, index] = await Promise.all([
-    load("symbols/getList", symbols, signal).then(rows => normalizeQuotes(rows, symbols)).catch(() => []),
+  const [batch, index] = await Promise.all([
+    stockBatch(symbols, includePeers, signal),
     load("marketIndex/getList", [INDEX], signal).then(normalizeIndex).catch(() => null),
   ]);
-  return { asOf: Date.now(), quotes, index };
+  const lookup = new Map(batch.map(q => [q.symbol, q]));
+  const quotes = symbols.map(s => lookup.get(s)).filter(Boolean);
+  const asOf = Date.now();
+  const peers = includePeers && marketClock(asOf).closeDate === clock.closeDate
+    ? PEERS.map(s => lookup.get(s)).filter(Boolean) : undefined;
+  return { asOf, quotes, index, ...(peers && {peers}) };
 }

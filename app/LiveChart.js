@@ -2,6 +2,7 @@
 
 import {useState} from "react";
 import {Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis} from "recharts";
+import {models} from "./strategyGroups.mjs";
 
 const fmt = (v, digits=0) => Number.isFinite(v) ? v.toLocaleString("vi-VN",{maximumFractionDigits:digits}) : "—";
 const clock = (t,seconds=false) => new Date(t+7*3600000).toISOString().slice(11,seconds?19:16);
@@ -45,7 +46,14 @@ function MinuteTip({active,payload,target}) {
   </div>;
 }
 
-function MinuteChart({bars,markers,reference}) {
+function EstimateLabel({viewBox,signals}) {
+  return <text x={viewBox.x} y={viewBox.y-9} textAnchor="end" fontSize={11} fontWeight={700} fill="#854009">
+    Tạm tính{signals.map(({id,side})=>
+      <tspan key={id} dx={7} fill={sides[side].color}>{id} {sides[side].arrow}</tspan>)}
+  </text>;
+}
+
+function MinuteChart({bars,markers,reference,signals}) {
   // A triangle can cover several minute columns on a narrow chart.
   const [targetTime,setTargetTime]=useState(null);
   const byTime=new Map(markers.map(marker=>[marker.time,marker]));
@@ -60,7 +68,7 @@ function MinuteChart({bars,markers,reference}) {
   const ticks=[0,.25,.5,.75,1].map(n=>Math.round(base+n*span));
   return <div className="h-52 min-w-0 mt-2">
     <ResponsiveContainer width="100%" height="100%">
-      <ComposedChart data={rows} accessibilityLayer style={{touchAction:"pan-y"}} margin={{top:8,right:10,left:0,bottom:0}}
+      <ComposedChart data={rows} accessibilityLayer style={{touchAction:"pan-y"}} margin={{top:signals.length?26:8,right:10,left:0,bottom:0}}
         aria-label="Giá và khối lượng khớp theo phút">
         <CartesianGrid vertical={false} stroke="#d1d9df" strokeDasharray="3 4"/>
         <XAxis {...axis} dataKey="time" scale="band" tickFormatter={t=>clock(t)} minTickGap={24}/>
@@ -70,6 +78,8 @@ function MinuteChart({bars,markers,reference}) {
         <Tooltip isAnimationActive={false} cursor={target?false:{stroke:"#8c8a7e",strokeDasharray:"3 3"}} content={<MinuteTip target={target}/>}/>
         <Bar yAxisId="volume" dataKey="volume" fill={volumeColor} maxBarSize={15} isAnimationActive={false}/>
         {!!reference&&<ReferenceLine y={reference} stroke="#995907" strokeDasharray="5 3"/>}
+        {signals.length>0&&<ReferenceLine x={bars.at(-1).time} stroke="#9a490b" strokeWidth={2}
+          strokeDasharray="3 3" label={<EstimateLabel signals={signals}/>}/>}
         <Line dataKey="price" type="linear" stroke={priceColor} strokeWidth={2.3} dot={<TradeDot showPrice={bars.length<5} onTarget={setTargetTime}/>}
           activeDot={target?false:{r:4}} isAnimationActive={false}/>
       </ComposedChart>
@@ -101,7 +111,7 @@ function RecentTrades({tape,late}) {
   </>;
 }
 
-export default function LiveChart({symbol,data,busy,error,reference,now,active,expectedDate}) {
+export default function LiveChart({symbol,data,busy,error,reference,now,active,expectedDate,preview}) {
   if(!data || data.symbol!==symbol)return <p role="status" className="text-sm text-stone-600">
     {busy?"Đang tải biểu đồ "+symbol+"…":error?"Chưa kết nối được với Vietcap. Chọn nút tải lại phía trên để thử lại.":"Chưa có dữ liệu từng phút cho "+symbol+"."}
   </p>;
@@ -111,6 +121,12 @@ export default function LiveChart({symbol,data,busy,error,reference,now,active,e
   const ref=sameDate&&Number.isFinite(reference)&&reference>0?reference:null;
   const late=t=>active && sameDate && (now-t>120000 || t>now+5000);
   const last=bars.at(-1);
+  // Quotes and bars arrive independently. Never move the live estimate to
+  // an older minute, or mix it into the tape's completed-minute markers.
+  const aligned=last&&!error&&sameDate&&!late(last.time)&&preview?.date===date&&
+    preview.symbol===symbol&&Number.isFinite(preview.time)&&preview.time-preview.time%60000===last.time;
+  const signals=aligned?models.map(id=>({id,side:preview[id].action}))
+    .filter(({side})=>side==="buy"||side==="sell"):[];
   return <section aria-label={"Chi tiết trong phiên "+symbol} className="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4 text-xs">
     <div className="min-w-0">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -125,7 +141,7 @@ export default function LiveChart({symbol,data,busy,error,reference,now,active,e
         {!!ref&&<span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-[#995907]"/>Tham chiếu {fmt(ref)} đ</span>}
         <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5" style={{backgroundColor:volumeColor}}/>Khối lượng mỗi phút</span>
       </div>
-      <MinuteChart bars={bars} markers={markers} reference={ref}/>
+      <MinuteChart bars={bars} markers={markers} reference={ref} signals={signals}/>
       <div className="leading-5 text-stone-700">
         <p>{latest?<><b>Dấu gần nhất · {clock(latest.time)} · </b><MarkerText marker={latest}/></>:
           tape?"Chưa có phút đã kết thúc đủ điều kiện đánh dấu.":"Thiếu mẫu khớp lệnh để đánh dấu."}</p>
