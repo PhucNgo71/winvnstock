@@ -1,10 +1,11 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useState,useRef} from "react";
 import {ArrowDownRight, ArrowUpRight, Bell, ChartNoAxesCombined, Check, RefreshCw, Settings2, CircleDashed} from "lucide-react";
 import {buildBoard,marketSymbol} from "./dailyEngine.mjs";
 import {localSetup,useDaily} from "./useDaily";
 import DailyCharts from "./DailyCharts";
 import DailyAccount,{OpenButton} from "./DailyAccount";
+import HoldingsPanel from "./HoldingsPanel";
 
 const fmt=(n,d=2)=>Number.isFinite(n)?n.toLocaleString("vi-VN",{maximumFractionDigits:d}):"—";
 const signed=(n,unit="")=>Number.isFinite(n)?(n>0?"+":"")+fmt(n)+unit:"—";
@@ -168,12 +169,13 @@ function Rules({budget}){
   </details>;
 }
 
-export default function DailyBoard(){
+export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDialog,legacy}){
   const [setup,setSetup]=useState(null);
   const [editing,setEditing]=useState(false);
   const [selected,setSelected]=useState(marketSymbol);
   const [saved,setSaved]=useState(false);
   const [revision,setRevision]=useState(0);
+  const scrollToChart=useRef(false);
   const live=useDaily(setup?.account,revision);
   const {feed,session,busy,stamp}=live;
   const board=useMemo(()=>setup&&buildBoard(setup.account,feed,session,setup.configured),[feed,setup,session]);
@@ -183,15 +185,23 @@ export default function DailyBoard(){
     window.addEventListener("storage",changed);
     return ()=>window.removeEventListener("storage",changed);
   },[]);
+  useEffect(()=>{
+    if(!holdingsMode&&scrollToChart.current){
+      scrollToChart.current=false;
+      document.getElementById("daily-inspect")?.scrollIntoView({block:"start"});
+    }
+  },[holdingsMode]);
   if(!board)return <p className="py-8 text-center text-stone-500">Đang đọc sổ theo phiên…</p>;
   const active=board.rows.find(r=>r.symbol===selected)||board.market;
   const done=live.done;
   const errors=Object.values(feed).filter(r=>r?.error).length;
   const pick=s=>{setSelected(s);document.getElementById("daily-inspect")?.scrollIntoView({block:"start"})};
+  const open=s=>{setSelected(s);setEditing(false);scrollToChart.current=true;showDaily()};
+  const edit=()=>{setEditing(true);setSaved(false);document.getElementById("portfolio-title")?.scrollIntoView({block:"start"})};
   const update=next=>{setSetup(next);setEditing(false);setSaved(true);if(next.quotesChanged)setRevision(n=>n+1)};
   return <main className="space-y-4 tabular-nums min-w-0">
     <div className="flex justify-between items-center flex-wrap gap-3">
-      <div><h2 className="text-2xl font-semibold tracking-tight text-[#183e33]">Dòng tiền theo phiên</h2>
+      <div><h2 id="portfolio-title" className="text-2xl font-semibold tracking-tight text-[#183e33]">{holdingsMode?"My Holdings":"Dòng tiền theo phiên"}</h2>
         <p className="text-xs sm:text-sm text-stone-600 mt-1">Phiên {date(session.date)} · CafeF · {busy?"Đang kiểm tra "+done+"/"+(setup.account.positions.length+1):"Kiểm tra "+(stamp?.toLocaleTimeString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit"})||"—")+" giờ Việt Nam"}</p>
       </div>
       <div className="flex items-center gap-2 flex-wrap">
@@ -210,6 +220,11 @@ export default function DailyBoard(){
       </section>:saved&&<p role="status" className="text-sm text-emerald-800">Đã lưu trên trình duyệt này. Báo cáo tháng vẫn là ảnh chụp theo thời điểm.</p>}
     {errors>0&&!busy&&<p role="alert" className="text-sm text-amber-900">Chưa tải được {errors} chuỗi giá. Nếu có, bản lưu cũ chỉ dùng để xem. Bấm Cập nhật để thử lại.</p>}
     {!busy&&Object.values(feed).some(s=>s?.fromCache)&&<p className="text-xs text-stone-600">Có dùng giá đóng cửa CafeF {Object.values(feed).some(s=>s?.imported)?"từ bản sao riêng":"đã lưu"} cho phiên này. Bấm Cập nhật để kiểm tra lại nguồn.</p>}
+    {holdingsMode ? (setup.configured?
+      <HoldingsPanel board={board} busy={busy} setup={setup} open={open} edit={edit} update={update}
+        onSell={onSell} CloseDialog={CloseDialog}/>:
+      legacy && <details className={tile}><summary className="cursor-pointer">Sổ thủ công cũ · Chưa đồng bộ, giá có thể là dữ liệu mẫu</summary>{legacy}</details>
+    ) : <>
     {setup.configured&&<Summary board={board} setup={setup} session={session}/>}
     {setup.configured&&<AlertSummary board={board} configured={setup.configured} busy={busy}/>}
     {setup.configured&&<SignalTable board={board} selected={selected} pick={pick} busy={busy}/>}
@@ -223,5 +238,6 @@ export default function DailyBoard(){
     </div>
     <Rules budget={board.budget}/>
     <p className="text-xs leading-5 text-stone-600">Chỉ xem các phiên đã chốt. Tự kiểm tra khi mở trang và mỗi 15 phút khi trang hiển thị. Dữ liệu giá điều chỉnh dùng để so xu hướng, giá đóng cửa dùng tính tài sản. Sau khi bán, cập nhật số dư trước khi dùng lại gợi ý.</p>
+    </>}
   </main>;
 }

@@ -41,15 +41,21 @@ export function checkAccount(a) {
     seen.add(p.symbol)
     if (![p.quantity,p.core].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1e9) || p.core%100)
       throw Error("Số lượng phải là số nguyên không âm. Phần giữ phòng thủ tính theo lô 100.")
+    if (p.buyPrice != null && (!Number.isFinite(p.buyPrice) || p.buyPrice<=0 || p.buyPrice>1e9))
+      throw Error("Giá vốn phải lớn hơn 0. Có thể để trống nếu chưa biết giá vốn.")
+    if (p.buyDate && !validDate(p.buyDate)) throw Error("Ngày mua không hợp lệ.")
   }
   if (![a.budget,a.anchor,a.cash,a.available].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1e14)
     || !a.budget || !a.anchor || a.available>a.cash || a.budget>a.anchor)
     throw Error("Kiểm tra ngân sách, tài sản gốc và tiền mặt. Tiền khả dụng không thể vượt tổng tiền mặt.")
   return {version:1, budget:a.budget,anchor:a.anchor,cash:a.cash,available:a.available,
-    positions:a.positions.map(({symbol,quantity,core})=>({symbol,quantity,core}))}
+    positions:a.positions.map(p=>({
+      symbol:p.symbol,quantity:p.quantity,core:p.core,
+      ...(Object.hasOwn(p,"buyPrice") ? {buyPrice:p.quantity ? p.buyPrice??null : null,buyDate:p.quantity ? p.buyDate||"" : ""} : {})
+    }))}
 }
 export function initialAccount(report) {
-  const positions = (report?.holdings || []).map(({symbol,quantity})=>({symbol,quantity,core:0}))
+  const positions = (report?.holdings || []).map(({symbol,quantity,cost})=>({symbol,quantity,core:0,buyPrice:cost??null,buyDate:""}))
   for(const symbol of trackingFunds) if(!positions.some(p=>p.symbol===symbol)) positions.push({symbol,quantity:0,core:0})
   const anchor = report?.holdings.reduce((a,h)=>a+h.price*h.quantity,0)||0
   return {version:1,positions,anchor,budget:anchor,cash:0,available:0}
@@ -209,6 +215,6 @@ export function buildBoard(account, feed, session, configured=true) {
         partial?"Còn vị thế thiếu dữ liệu":!r.confirm?"Chưa đủ điều kiện mua lại":equity>=cap?"Đã hết hạn mức cổ phiếu":"Đúng tỷ trọng hoặc dưới một lô"
     }
   }
-  return {rows,market,equity,nav,loss,limit,riskRule,riskLevel,regime,marketPct,partial,ready,canBuy,cap,budget,
+  return {rows,market,equity,nav,cash:account.cash,loss,limit,riskRule,riskLevel,regime,marketPct,partial,ready,canBuy,cap,budget,
     sell:sum(rows,r=>r.action==="SELL"?r.units*r.price:0),buy:sum(rows,r=>r.action==="BUY"?r.units*r.price:0)}
 }

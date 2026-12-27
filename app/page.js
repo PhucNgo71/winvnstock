@@ -161,12 +161,6 @@ const UNIVERSE = {
 const SECTORS = ["Banks", "Real Estate", "Technology", "Materials", "Energy", "Consumer Staples", "Consumer Disc.", "Financials", "Industrials"];
 const SECTOR_BENCH = { pe: 14, pb: 1.8, roe: 12, revGrowth: 8, epsGrowth: 6, divYield: 2.5 };
 
-const SAMPLE_HOLDINGS = [
-  { id: "h1", symbol: "FPT", quantity: 200,  buyPrice: 105000, buyDate: "2024-08-15" },
-  { id: "h2", symbol: "HPG", quantity: 1000, buyPrice:  24800, buyDate: "2024-11-02" },
-  { id: "h3", symbol: "VNM", quantity: 300,  buyPrice:  72000, buyDate: "2024-06-20" },
-];
-
 function genFlowData(days, ticker = null) {
   const seed = ticker ? ticker.charCodeAt(0) : 0;
   const data = [];
@@ -307,15 +301,20 @@ function PillToggle({ value, onChange, options }) {
 // ============================================================================
 // SELL DIALOG
 // ============================================================================
-function SellDialog({ position, onSell, onRemove, onCancel }) {
+function SellDialog({ position, onSell, onRemove, onCancel, account, message }) {
   const [sellPrice, setSellPrice] = useState(String(position.stock.price));
   const [sellDate, setSellDate] = useState(new Date().toISOString().slice(0, 10));
+  const [cashAfter, setCashAfter] = useState("");
   const [error, setError] = useState("");
 
   const handleSell = () => {
     const price = Number(sellPrice.replace(/[.,\s]/g, ""));
-    if (isNaN(price) || price <= 0) { setError("Enter a valid sell price"); return; }
-    onSell(position, price, sellDate);
+    if (!Number.isSafeInteger(price) || price <= 0 || !sellDate) { setError("Kiểm tra giá bán và ngày bán."); return; }
+    if (account && (cashAfter==="" || !Number.isSafeInteger(Number(cashAfter)) || Number(cashAfter)<account.available)) {
+      setError("Nhập tổng tiền mặt sau bán, gồm tiền chờ về và ít nhất bằng tiền khả dụng."); return;
+    }
+    setError("");
+    onSell(position, price, sellDate, Number(cashAfter));
   };
 
   const numPrice = Number(sellPrice.replace(/[.,\s]/g, ""));
@@ -326,9 +325,9 @@ function SellDialog({ position, onSell, onRemove, onCancel }) {
 
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="bg-[#ffffff] border border-stone-300 p-6 rounded-sm w-full max-w-md">
+      <div className="bg-[#ffffff] border border-stone-300 p-6 rounded-xl w-full max-w-md max-h-[95vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-5">
-          <h3 className="font-serif text-2xl text-amber-800" style={SERIF}>Close Position — {position.symbol}</h3>
+          <h3 className="font-serif text-2xl text-amber-800" style={SERIF}>Ghi đã bán toàn bộ · {position.symbol}</h3>
           <button onClick={onCancel} className="text-stone-500 hover:text-stone-400"><X className="w-4 h-4"/></button>
         </div>
         <div className="grid grid-cols-2 gap-3 mb-5 text-base">
@@ -354,6 +353,11 @@ function SellDialog({ position, onSell, onRemove, onCancel }) {
               className="w-full mt-1 bg-white border border-stone-300 px-3 py-2 text-base focus:outline-none focus:border-amber-400/40"/>
           </div>
         </div>
+        {account&&<label className="block mb-3 text-sm text-stone-600">Tổng tiền mặt sau bán, gồm chờ về (đ)
+          <input type="number" min={account.available} step={1} value={cashAfter} onChange={e=>setCashAfter(e.target.value)}
+            className="w-full mt-1 bg-white border border-stone-300 px-3 py-2 text-base"/>
+          <span className="text-xs">Chỉ ghi vào sổ cá nhân. Tiền khả dụng giữ nguyên đến khi bạn cập nhật. Không đặt lệnh.</span>
+        </label>}
         {validPrice && (
           <div className={`mb-5 p-3 rounded-sm border ${pnl >= 0 ? "border-emerald-400/40 bg-emerald-50" : "border-rose-400/40 bg-rose-50"}`}>
             <div className="text-xs text-stone-500 tracking-wider uppercase mb-2">Realized P&amp;L Preview</div>
@@ -365,16 +369,16 @@ function SellDialog({ position, onSell, onRemove, onCancel }) {
             </div>
           </div>
         )}
-        {error && <div className="mb-3 text-sm text-rose-700">{error}</div>}
+        {(error||message) && <div className="mb-3 text-sm text-rose-700">{error||message}</div>}
         <div className="flex gap-2">
           <button onClick={handleSell} className="flex-1 py-2 bg-amber-50 border border-amber-400/40 text-amber-800 text-sm tracking-wider uppercase hover:bg-amber-100">
-            Record Sale
+            Ghi sổ
           </button>
           <button onClick={onRemove} className="px-4 py-2 border border-stone-300 text-stone-500 text-sm tracking-wider uppercase hover:text-rose-700 hover:border-rose-400/30">
-            Just Remove
+            {account?"Sửa số dư":"Chỉ gỡ"}
           </button>
           <button onClick={onCancel} className="px-4 py-2 border border-stone-300 text-stone-500 text-sm tracking-wider uppercase hover:text-stone-400">
-            Cancel
+            Hủy
           </button>
         </div>
       </div>
@@ -461,7 +465,7 @@ function SoldView({ soldPositions, onClear }) {
                   <td className="text-right p-4 tabular-nums text-stone-800">{fmtVND(p.sellPrice)}</td>
                   <td className="text-right p-4 tabular-nums text-stone-500">{p.buyDate}</td>
                   <td className="text-right p-4 tabular-nums text-stone-500">{p.sellDate}</td>
-                  <td className="text-right p-4 tabular-nums text-stone-500">{daysBetween(p.buyDate, p.sellDate)}</td>
+                  <td className="text-right p-4 tabular-nums text-stone-500">{p.buyDate?daysBetween(p.buyDate, p.sellDate):"—"}</td>
                   <td className={`text-right p-4 tabular-nums ${p.realizedPnl >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
                     {p.realizedPnl >= 0 ? "+" : ""}{fmtVND(p.realizedPnl)}
                   </td>
@@ -1126,7 +1130,7 @@ function FlowView() {
 // ============================================================================
 export default function StockTrackerApp() {
   const [tab, setTab] = useState("daily");
-  const [holdings, setHoldings] = useLedgerList("ledger-holdings", SAMPLE_HOLDINGS);
+  const [holdings, setHoldings] = useLedgerList("ledger-holdings", []);
   const [watchlist, setWatchlist] = useLedgerList("ledger-watchlist", ["MWG", "ACB", "DGC"]);
   const [soldPositions, setSoldPositions] = useLedgerList("ledger-sold", []);
   const [priceVersion, setPriceVersion] = useState(0);
@@ -1163,7 +1167,7 @@ export default function StockTrackerApp() {
             <h1 className="font-serif text-3xl font-bold text-[#183e33] tracking-tight">WinVNstock</h1>
             <span className="hidden sm:block text-stone-500 text-xs tracking-[0.18em] uppercase">Chứng khoán Việt Nam</span>
           </div>
-          {["monthly","daily"].includes(tab) ? <span className="text-xs text-stone-600">Danh mục lưu trên thiết bị</span> : <div className="flex flex-wrap items-center gap-4 text-xs text-stone-500">
+          {["monthly","daily","holdings"].includes(tab) ? <span className="text-xs text-stone-600">Danh mục lưu trên thiết bị</span> : <div className="flex flex-wrap items-center gap-4 text-xs text-stone-500">
             <button onClick={handleResetPrices} className="text-stone-500 hover:text-rose-700 tracking-wider transition-colors">RESET PRICES</button>
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500"/>
@@ -1184,13 +1188,16 @@ export default function StockTrackerApp() {
           </Tab>
         </nav>
 
-        {tab === "daily" ? <DailyBoard/> : tab === "monthly" ? <MonthlyReport/> : (
+        {tab === "daily" || tab === "holdings" ? <DailyBoard holdingsMode={tab==="holdings"}
+          showDaily={()=>setTab("daily")} onSell={handleSell} CloseDialog={SellDialog}
+          legacy={holdings.length>0?<HoldingsView key={priceVersion} holdings={holdings} onAdd={(h)=>setHoldings(p=>[...p,h])}
+            onRemove={id=>setHoldings(p=>p.filter(x=>x.id!==id))} onSell={handleSell} onPriceUpdate={handlePriceUpdate}/>:null}
+        /> : tab === "monthly" ? <MonthlyReport/> : (
           <div className="mb-5 border-l-2 border-amber-600 pl-3 text-sm text-amber-900">
             {tab === "flow" ? "Dòng tiền ở đây được tạo ngẫu nhiên để minh họa." : "Đây là sổ theo dõi thủ công. Giá mặc định, điểm số và các chỉ số có thể là dữ liệu mẫu."}
             {" "}<button className="underline" onClick={() => setTab("monthly")}>Xem báo cáo theo tháng</button>
           </div>
         )}
-        {tab === "holdings"  && <HoldingsView key={priceVersion} holdings={holdings} onAdd={(h) => setHoldings(p => [...p, h])} onRemove={(id) => setHoldings(p => p.filter(x => x.id !== id))} onSell={handleSell} onPriceUpdate={handlePriceUpdate}/>}
         {tab === "watchlist" && <WatchlistView key={priceVersion} watchlist={watchlist} onAdd={(s) => setWatchlist(p => [...p, s])} onRemove={(s) => setWatchlist(p => p.filter(x => x !== s))} onPriceUpdate={handlePriceUpdate}/>}
         {tab === "discover"  && <DiscoverView key={priceVersion}/>}
         {tab === "flow"      && <FlowView key={priceVersion}/>}

@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {parseReport} from "./report.mjs";
+import {withBasis} from "./holdings.mjs";
 import {sessionAt,initialAccount,checkAccount,monthlyKey,profileKey,marketSymbol,extendHistory,inspect,restoredPrices,exchangeHalt} from "./dailyEngine.mjs";
 
 const prefix="winvnstock-session-v1-";
@@ -11,7 +12,16 @@ export function localSetup() {
     const data=localStorage.getItem(monthlyKey);
     if(data)report=parseReport(data);
     const snapshot=localStorage.getItem(profileKey);
-    if(snapshot)account=checkAccount(JSON.parse(snapshot));
+    if(snapshot){
+      const checked=checkAccount(JSON.parse(snapshot));
+      account=checkAccount(withBasis(checked,read("ledger-holdings"),report));
+      // Keep the original ledger intact. Persist only the previously missing
+      // basis fields so that a different monthly report cannot reprice them.
+      if(checked.positions.some(p=>!Object.hasOwn(p,"buyPrice"))){
+        try {localStorage.setItem(profileKey,JSON.stringify(account))}
+        catch {warning="Đã đọc giá vốn cũ nhưng chưa lưu được trên trình duyệt."}
+      }
+    }
   } catch {warning="Không đọc được dữ liệu đã lưu. Kiểm tra bản sao trước khi lưu lại."}
   return {report,account:account||initialAccount(report),configured:!!account,warning};
 }
@@ -62,7 +72,7 @@ export async function openSetup(file) {
   if((localStorage.getItem(profileKey)||localStorage.getItem(monthlyKey))&&
      !window.confirm(full?"Thay số dư, trọng số phòng thủ và báo cáo đi kèm trên trình duyệt này?":"Chỉ thay báo cáo tháng. Số dư đã xác nhận trong mục Theo phiên vẫn được giữ."))return null;
   if(full){
-    const next=saveSetup(account,report);
+    const next=saveSetup(withBasis(account,[],report),report);
     restoreQuotes(prices);
     return {...next,quotesChanged:!!prices.length};
   }
