@@ -1,0 +1,87 @@
+"use client";
+import {useState} from "react";
+import {LockKeyhole, Upload, X} from "lucide-react";
+import {checkAccount} from "./dailyEngine.mjs";
+import {saveSetup,openSetup,exportSetup,clearSetup,localSetup} from "./useDaily";
+
+const control="rounded-lg border border-stone-300 bg-white px-2 py-2 min-w-0 w-full text-base sm:text-sm text-right";
+const btn="inline-flex cursor-pointer items-center gap-2 text-sm text-[#183e33] font-medium underline underline-offset-4";
+const format=x=>x.toLocaleString("vi-VN");
+const toValue=x=>String(x).trim()===""?NaN:Number(x);
+export function OpenButton({onChange,active=false}) {
+  const [error,setError]=useState("");
+  async function read(e){
+    const file=e.target.files?.[0];
+    e.target.value="";
+    if(!file)return;
+    try{
+      setError("");
+      const next=await openSetup(file);
+      if(next)onChange(next);
+    }catch(e){setError(e instanceof SyntaxError?"Tệp không phải JSON hợp lệ.":e.message)}
+  }
+  return <div><label className={active?btn:"inline-flex gap-2 items-center bg-[#183e33] rounded-lg px-4 py-3 text-sm text-white cursor-pointer focus-within:ring-2"}>
+    <Upload size={16}/>{active?"Nhập bản sao":"Mở danh mục riêng"}
+    <input className="sr-only" type="file" accept=".json,application/json" onChange={read}/>
+  </label>{error&&<p role="alert" className="text-sm text-rose-800 mt-2">{error}</p>}</div>;
+}
+
+export default function DailyAccount({setup,onChange,onClose}){
+  const [draft,setDraft]=useState(setup.account);
+  const [error,setError]=useState("");
+  const patch=(key,value)=>setDraft(a=>({...a,[key]:value}));
+  const line=(i,key,value)=>patch("positions",draft.positions.map((p,j)=>i===j?{...p,[key]:value}:p));
+  function submit(e){
+    e.preventDefault();
+    try{
+      const data=checkAccount({...draft,budget:toValue(draft.budget),anchor:toValue(draft.anchor),
+        cash:toValue(draft.cash),available:toValue(draft.available),
+        positions:draft.positions.map(p=>({symbol:p.symbol.trim().toUpperCase(),quantity:toValue(p.quantity),core:toValue(p.core)}))});
+      if(data.positions.some(p=>p.quantity)&&data.positions.every(p=>!p.core)&&
+         !window.confirm("Phần giữ phòng thủ đang bằng 0 cho mọi mã. Khi thị trường yếu, bảng sẽ gợi ý giảm toàn bộ lô chẵn. Lưu thiết lập này?"))return;
+      onChange(saveSetup(data));
+    }catch(e){setError(e.message)}
+  }
+  function forget(){
+    if(window.confirm("Gỡ số dư theo phiên và dữ liệu giá đã lưu trên trình duyệt này? Báo cáo tháng và sổ thủ công vẫn còn.")){
+      try{clearSetup();onChange(localSetup())}catch{setError("Trình duyệt không cho gỡ dữ liệu.")}
+    }
+  }
+  return <section className="bg-[#fffdf8] border border-stone-300 rounded-2xl p-4 sm:p-6 space-y-4">
+    <div className="flex items-center justify-between">
+      <h3 className="text-lg font-semibold text-[#183e33]">Số dư và giới hạn</h3>
+      <button type="button" onClick={onClose} className="p-2" aria-label="Đóng cài đặt"><X size={20}/></button>
+    </div>
+    <p className="flex gap-2 text-sm text-stone-600 leading-6"><LockKeyhole className="shrink-0 mt-1" size={16}/>Số dư lưu tại đây, tách khỏi báo cáo tháng và My Holdings. Sau giao dịch hoặc chia quyền, cập nhật số lượng và tiền mặt theo tài khoản. Giữ nguyên mốc gốc để đo lỗ lũy kế.</p>
+    <form onSubmit={submit} className="space-y-4">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {Object.entries({budget:"Ngân sách tính tỷ trọng (đ)",anchor:"Mốc tài sản gốc (đ)",cash:"Tiền mặt gồm chờ về (đ)",available:"Có thể mua ngay (đ)"}).map(([key,name])=>
+          <label key={key} className="text-sm space-y-2"><span>{name}</span>
+            <input className={control} type="number" inputMode="numeric" min="0" step="1" required value={draft[key]} onChange={e=>patch(key,e.target.value)}/>
+          </label>)}
+      </div>
+      <p className="text-sm text-stone-600">Ngưỡng giảm 5% ngân sách tương đương {format(Math.round(draft.budget*.05))} đ. Phần giữ phòng thủ là số cổ phiếu tối đa muốn giữ khi xu hướng yếu. Ghi 0 nếu chỉ theo dõi để mua lại.</p>
+      <div className="max-w-2xl">
+        <div className="grid grid-cols-[1fr_1fr_1fr_32px] gap-2 text-xs text-stone-600"><span>Mã</span><span className="text-right">Đang có</span><span className="text-right">Giữ phòng thủ</span></div>
+        {draft.positions.map((p,i)=><div key={i} className="grid grid-cols-[1fr_1fr_1fr_32px] items-center gap-2 mt-2">
+          <input aria-label={"Mã dòng "+(i+1)} required className={control+" font-semibold"} value={p.symbol} maxLength={10} onChange={e=>line(i,"symbol",e.target.value.toUpperCase())}/>
+          <input aria-label={"Đang có "+p.symbol} className={control} required type="number" inputMode="numeric" min={0} value={p.quantity} onChange={e=>line(i,"quantity",e.target.value)}/>
+          <input aria-label={"Giữ phòng thủ "+p.symbol} className={control} required type="number" inputMode="numeric" min={0} step={100} value={p.core} onChange={e=>line(i,"core",e.target.value)}/>
+          <button type="button" aria-label={"Bỏ dòng "+p.symbol} className="py-2 text-stone-500 hover:text-rose-700" onClick={()=>patch("positions",draft.positions.filter((_,j)=>j!==i))}><X size={16}/></button>
+        </div>)}
+        {draft.positions.length<24&&<button className={btn+" mt-4"} type="button" onClick={()=>patch("positions",[...draft.positions,{symbol:"",quantity:0,core:0}])}>+ Thêm mã</button>}
+      </div>
+      {error&&<p role="alert" className="text-rose-800 text-sm">{error}</p>}
+      <div className="flex items-center gap-4 flex-wrap">
+        <button className="bg-[#183e33] text-white font-medium rounded-lg px-5 py-3 text-sm" type="submit">Lưu số dư</button>
+        <button className="text-stone-600 text-sm" type="button" onClick={onClose}>Hủy</button>
+      </div>
+    </form>
+    <div className="border-t border-stone-200 pt-4 flex flex-wrap gap-5 items-center">
+      <OpenButton active onChange={onChange}/>
+      {setup.configured&&<><button className={btn} type="button" onClick={()=>exportSetup(setup)}>Tải bản sao đã lưu</button>
+        <button className="text-sm text-rose-800" type="button" onClick={forget}>Gỡ số dư theo phiên</button></>}
+    </div>
+    <p className="text-xs text-stone-500 leading-5">Bản sao gồm số dư đã lưu và báo cáo tháng nếu có. Hãy giữ kín tệp. Máy chủ chỉ nhận mã chứng khoán khi tra giá.</p>
+  </section>;
+}

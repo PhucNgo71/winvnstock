@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useMemo, useEffect } from "react";
 import MonthlyReport from "./MonthlyReport";
+import DailyBoard from "./DailyBoard";
 import {
   ResponsiveContainer, Tooltip, BarChart, Bar, Cell, XAxis, YAxis,
   LineChart, Line, Legend, ReferenceLine,
@@ -1124,7 +1125,7 @@ function FlowView() {
 // ROOT APP
 // ============================================================================
 export default function StockTrackerApp() {
-  const [tab, setTab] = useState("monthly");
+  const [tab, setTab] = useState("daily");
   const [holdings, setHoldings] = useLedgerList("ledger-holdings", SAMPLE_HOLDINGS);
   const [watchlist, setWatchlist] = useLedgerList("ledger-watchlist", ["MWG", "ACB", "DGC"]);
   const [soldPositions, setSoldPositions] = useLedgerList("ledger-sold", []);
@@ -1162,7 +1163,7 @@ export default function StockTrackerApp() {
             <h1 className="font-serif text-3xl font-bold text-[#183e33] tracking-tight">WinVNstock</h1>
             <span className="hidden sm:block text-stone-500 text-xs tracking-[0.18em] uppercase">Chứng khoán Việt Nam</span>
           </div>
-          {tab === "monthly" ? <span className="text-xs text-stone-600">Dữ liệu trên thiết bị</span> : <div className="flex flex-wrap items-center gap-4 text-xs text-stone-500">
+          {["monthly","daily"].includes(tab) ? <span className="text-xs text-stone-600">Danh mục lưu trên thiết bị</span> : <div className="flex flex-wrap items-center gap-4 text-xs text-stone-500">
             <button onClick={handleResetPrices} className="text-stone-500 hover:text-rose-700 tracking-wider transition-colors">RESET PRICES</button>
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500"/>
@@ -1172,6 +1173,7 @@ export default function StockTrackerApp() {
         </header>
 
         <nav className="flex gap-1 mt-2 mb-5 border-b border-stone-300/40 overflow-x-auto">
+          <Tab active={tab === "daily"} onClick={() => setTab("daily")} icon={TrendingUp}>Theo phiên</Tab>
           <Tab active={tab === "monthly"} onClick={() => setTab("monthly")} icon={Activity}>Dòng tiền tháng</Tab>
           <Tab active={tab === "holdings"}  onClick={() => setTab("holdings")}  icon={Briefcase}>My Holdings</Tab>
           <Tab active={tab === "watchlist"} onClick={() => setTab("watchlist")} icon={Eye}>Watchlist</Tab>
@@ -1182,7 +1184,7 @@ export default function StockTrackerApp() {
           </Tab>
         </nav>
 
-        {tab === "monthly" ? <MonthlyReport/> : (
+        {tab === "daily" ? <DailyBoard/> : tab === "monthly" ? <MonthlyReport/> : (
           <div className="mb-5 border-l-2 border-amber-600 pl-3 text-sm text-amber-900">
             {tab === "flow" ? "Dòng tiền ở đây được tạo ngẫu nhiên để minh họa." : "Đây là sổ theo dõi thủ công. Giá mặc định, điểm số và các chỉ số có thể là dữ liệu mẫu."}
             {" "}<button className="underline" onClick={() => setTab("monthly")}>Xem báo cáo theo tháng</button>
