@@ -140,7 +140,7 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
               <DataCell label="Khuyến nghị">
                 {plan.ready?<button type="button" aria-label={"Khuyến nghị "+r.symbol} onClick={()=>viewAdvice(r.symbol)}
                   className={"text-xs font-semibold underline underline-offset-4 "+tone(advice.get(r.symbol).action==="BUY"?1:advice.get(r.symbol).action==="SELL"?-1:0)}>
-                  {actionLabel(advice.get(r.symbol))}<span className="block pt-1">{percent(advice.get(r.symbol).afterPct)}</span>
+                  {actionLabel(advice.get(r.symbol))}<span className="block pt-1">{pct(advice.get(r.symbol).afterPct)}</span>
                 </button>:"—"}
               </DataCell>
               <td className="text-right self-center max-lg:col-span-3 lg:px-3 lg:py-3">
