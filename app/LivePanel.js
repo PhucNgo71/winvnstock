@@ -14,10 +14,10 @@ const time=t=>t?new Date(t+7*3600000).toISOString().slice(11,19):"—"
 const flow=v=>!Number.isFinite(v)?"—":Math.abs(v)>0&&Math.abs(v)<1e7?(v>0?"+":"−")+"<0,01":signed(v/1e9)
 const button="inline-flex gap-2 items-center text-xs font-medium rounded-lg border border-stone-300 px-3 py-2 bg-white hover:bg-stone-50 disabled:opacity-60"
 
-export function QuoteDetail({row,feed,market,intraday,close,open,record,advice}) {
+export function QuoteDetail({row,feed,market,intraday,close,open,record,advice,strategy,dailyFirst}) {
   const ref=useRef(null)
   const {clock}=feed.view
-  const [minute,showMinute]=useState(intraday||clock.active||!row.daily.bars.length)
+  const [minute,showMinute]=useState(!dailyFirst&&(intraday||clock.active||!row.daily.bars.length))
   const tape=useMarketFeed(minute?row.symbol:"",true,feed.serverOffset)
   useEffect(()=>{
     const dialog=ref.current
@@ -47,7 +47,7 @@ export function QuoteDetail({row,feed,market,intraday,close,open,record,advice})
       </div>
       {minute?<LiveChart symbol={row.symbol} data={tape.data} busy={tape.busy} error={tape.error}
         reference={row.quote?.reference} now={feed.now} active={clock.active} expectedDate={clock.date}/>:
-        <DailyCharts symbol={row.symbol} bars={row.daily.bars} marketBars={market.bars}/>}
+        <DailyCharts symbol={row.symbol} bars={row.daily.bars} marketBars={market.bars} strategy={strategy}/>}
       <div className="wn-dialog-actions">
         <button className="wn-button" onClick={()=>{close();open(row.symbol)}}>Xem Theo phiên</button>
         <button className="wn-button wn-primary" onClick={()=>{close();advice(row.symbol)}}>Kế hoạch cơ cấu</button>

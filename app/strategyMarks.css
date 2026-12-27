@@ -1,0 +1,55 @@
+.wn-strategy-chart {
+  display:grid;
+  gap:8px;
+  background:#f2f6fa;
+  border:1px solid #dce6ec;
+  border-radius:12px;
+  padding:10px 12px;
+  color:#28455a;
+  font-size:12px;
+  line-height:1.5;
+  margin:12px 0;
+}
+.wn-strategy-chart :where(.ws-controls,.ws-key,.ws-event,.ws-picker,.ws-models,button) {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.wn-strategy-chart .ws-controls {gap:6px 12px;font-weight:650}
+.wn-strategy-chart .ws-models {gap:5px}
+.wn-strategy-chart button,.wn-strategy-chart select {
+  border-radius:7px;
+  border:1px solid #b6cbd9;
+  background:#fff;
+  padding:5px 9px;
+  min-height:32px;
+  color:#1a445a;
+  font-size:12px;
+  font-weight:650;
+}
+.wn-strategy-chart button {justify-content:center;gap:4px}
+.wn-strategy-chart button:enabled:hover,.wn-strategy-chart select:hover {border-color:#176181}
+.wn-strategy-chart button:disabled {opacity:.5}
+.wn-strategy-chart .ws-models button {min-width:62px}
+.wn-strategy-chart .ws-models button[aria-pressed="true"] {background:#163e5b;color:white;border-color:#163e5b}
+.wn-strategy-chart .ws-history {margin-left:auto;color:#075979}
+.wn-strategy-chart .ws-event {gap:6px 12px;margin-bottom:5px}
+.wn-strategy-chart .ws-picker {gap:4px;flex-wrap:nowrap;min-width:0}
+.wn-strategy-chart .ws-picker button {width:32px;padding:0;flex-shrink:0}
+.wn-strategy-chart .ws-picker select {min-width:0;max-width:100%;padding:5px}
+.wn-strategy-chart .ws-selection {border-top:1px solid #d3e0e9;padding-top:8px}
+.wn-strategy-chart p {overflow-wrap:anywhere}
+.wn-strategy-chart p strong {color:#163e5b;font-weight:650}
+.wn-chart .ws-marker {cursor:pointer}
+.wn-chart .ws-marker:focus-visible {outline:2px solid #1269aa;outline-offset:1px}
+@media(max-width:550px){
+  .wn-strategy-chart {padding:9px}
+  .wn-strategy-chart .ws-controls {gap:6px 8px}
+  .wn-strategy-chart .ws-models {margin-left:auto}
+  .wn-strategy-chart .ws-key {width:100%;flex:1 1 40%}
+  .wn-strategy-chart .ws-history {padding-inline:6px}
+  .wn-strategy-chart .ws-picker {width:100%}
+  .wn-strategy-chart .ws-picker select {flex:1}
+  .wn-strategy-chart button,.wn-strategy-chart select {min-height:36px}
+}

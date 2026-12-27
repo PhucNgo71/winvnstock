@@ -1,0 +1,32 @@
+import {models} from "./strategyGroups.mjs"
+
+const rounded=x=>Math.round(x*100)
+export function comparison(view,plan,strategies){
+  const {clock,book}=view
+  // Never generate a discrepancy from a mixture of live and stale quotes.
+  // A halted name can retain its last valuation in the official closing book.
+  const live=clock.active&&view.reliable
+  const closing=!clock.active&&clock.date===clock.closeDate&&plan.ready
+  const valid=Number.isFinite(book.nav)&&book.nav>0&&(live||closing)
+  const rows=[]
+  for(const position of view.rows){
+    const {symbol,currentPct}=position
+    const data=strategies.rows[symbol]
+    if(!data)continue
+    const reference=plan.rows.find(x=>x.symbol===symbol)
+    const actual=position.quantity===0?0:currentPct
+    const compare=valid&&!position.issue&&(!live||!position.status)&&Number.isFinite(actual)&&!strategies.busy
+    const signals=[],diff={}
+    for(const id of models){
+      const m=data[id]
+      if(!m)continue
+      if(!strategies.busy&&Number.isFinite(m.weight)&&(m.action==="buy"||m.action==="sell"))signals.push(id)
+      if(compare&&Number.isFinite(m.weight))diff[id]=(rounded(actual)-rounded(m.weight))/100
+    }
+    const excess=models.filter(id=>diff[id]>0)
+    const below=models.filter(id=>diff[id]<0)
+    rows.push({symbol,actual,reference,data,diff,excess,below,signals})
+  }
+  return {rows,valid,live,over:rows.filter(r=>r.excess.length),signals:rows.filter(r=>r.signals.length),
+    missing:rows.filter(r=>models.some(m=>!Number.isFinite(r.data[m]?.weight)))}
+}

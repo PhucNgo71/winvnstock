@@ -3,6 +3,7 @@ import {useEffect,useMemo,useState,useRef} from "react";
 import {ArrowDownRight, ArrowUpRight, Bell, ChartNoAxesCombined, Check, RefreshCw, Settings2, CircleDashed} from "lucide-react";
 import {buildBoard,marketSymbol} from "./dailyEngine.mjs";
 import {localSetup,useDaily} from "./useDaily";
+import {useStrategies} from "./useStrategies";
 import DailyCharts from "./DailyCharts";
 import DailyAccount,{OpenButton} from "./DailyAccount";
 import HoldingsPanel from "./HoldingsPanel";
@@ -115,10 +116,10 @@ function SignalTable({board:b,selected,pick,busy}){
   </section>;
 }
 
-function Details({r,board:b,busy}){
+function Details({r,board:b,busy,strategy}){
   const ix=r.symbol===marketSymbol;
   return <div className="grid lg:grid-cols-[minmax(0,1.9fr)_minmax(270px,1fr)] gap-4 items-start">
-    <DailyCharts bars={r.bars} symbol={r.symbol} marketBars={b.market.bars}/>
+    <DailyCharts bars={r.bars} symbol={r.symbol} marketBars={b.market.bars} strategy={strategy}/>
     <section className={tile+" text-sm leading-6"}>
       <h3 className="text-lg font-semibold text-[#183e33]">{ix?"VN-Index":r.symbol} · {date(r.last?.date)}</h3>
       <div className="grid grid-cols-2 gap-3 mt-4">
@@ -180,6 +181,8 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
   const live=useDaily(setup?.account,revision);
   const {feed,session,busy,stamp}=live;
   const board=useMemo(()=>setup&&buildBoard(setup.account,feed,session,setup.configured),[feed,setup,session]);
+  const strategies=useStrategies(board,session,busy,stamp);
+  const refresh=()=>{live.refresh();strategies.refresh()};
   useEffect(()=>{
     setSetup(localSetup());
     const changed=e=>{if(e.key?.startsWith("winvnstock-")&&!e.key.includes("session"))setSetup(localSetup())};
@@ -208,7 +211,7 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
         <p className="text-xs sm:text-sm text-stone-600 mt-1">{holdingsMode?"Dữ liệu cuối phiên ":"Phiên "}{date(session.date)} · CafeF · {busy?"Đang kiểm tra "+done+"/"+(setup.account.positions.length+1):"Kiểm tra "+(stamp?.toLocaleTimeString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit"})||"—")+" giờ Việt Nam"}</p>
       </div>
       <div className="flex items-center gap-2 flex-wrap">
-        <button className={smallBtn} onClick={live.refresh} disabled={busy}><RefreshCw className={busy?"animate-spin":""} size={15}/>{holdingsMode?"Cập nhật giá đóng cửa":"Cập nhật"}</button>
+        <button className={smallBtn} onClick={refresh} disabled={busy}><RefreshCw className={busy?"animate-spin":""} size={15}/>{holdingsMode?"Cập nhật giá đóng cửa":"Cập nhật"}</button>
         <button className={smallBtn} onClick={()=>{setEditing(!editing);setSaved(false)}} aria-expanded={editing}><Settings2 size={16}/>Số dư &amp; giới hạn</button>
       </div>
     </div>}
@@ -224,7 +227,7 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
     {!dashboard&&errors>0&&!busy&&<p role="alert" className="text-sm text-amber-900">Chưa tải được {errors} chuỗi giá. Nếu có, bản lưu cũ chỉ dùng để xem. Bấm Cập nhật để thử lại.</p>}
     {!dashboard&&!busy&&cached&&<p className="text-xs text-stone-600">Có dùng giá đóng cửa CafeF {Object.values(feed).some(s=>s?.imported)?"từ bản sao riêng":"đã lưu"} cho phiên này. Bấm Cập nhật để kiểm tra lại nguồn.</p>}
     {holdingsMode ? (setup.configured?<div hidden={editing}><HoldingsPanel board={board} session={session} busy={busy} setup={setup} open={open} edit={edit} update={update}
-        onSell={onSell} CloseDialog={CloseDialog} refresh={live.refresh} stamp={stamp} errors={errors} cached={cached} rules={<Rules budget={board.budget}/>}/></div>:
+        onSell={onSell} CloseDialog={CloseDialog} refresh={refresh} stamp={stamp} errors={errors} cached={cached} strategies={strategies} rules={<Rules budget={board.budget}/>}/></div>:
       legacy && <details className={tile}><summary className="cursor-pointer">Sổ thủ công cũ · Chưa đồng bộ, giá có thể là dữ liệu mẫu</summary>{legacy}</details>
     ) : <>
     {setup.configured&&<Summary board={board} setup={setup} session={session}/>}
@@ -236,7 +239,7 @@ export default function DailyBoard({holdingsMode=false,showDaily,onSell,CloseDia
           className={"rounded-lg px-3 py-2 text-xs font-semibold "+(r.symbol===active.symbol?"bg-[#183e33] text-white":"text-stone-600 bg-stone-100 hover:bg-white")}>
           {r.symbol===marketSymbol?"VN-Index":r.symbol}</button>)}
       </div>
-      <Details r={active} board={board} busy={busy}/>
+      <Details r={active} board={board} busy={busy} strategy={strategies.rows[active.symbol]}/>
     </div>
     <Rules budget={board.budget}/>
     <p className="text-xs leading-5 text-stone-600">Chỉ xem các phiên đã chốt. Tự kiểm tra khi mở trang và mỗi 15 phút khi trang hiển thị. Dữ liệu giá điều chỉnh dùng để so xu hướng, giá đóng cửa dùng tính tài sản. Sau khi bán, cập nhật số dư trước khi dùng lại gợi ý.</p>

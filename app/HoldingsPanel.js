@@ -1,6 +1,8 @@
 "use client";
 import {useState} from "react";
-import {ArrowDown,ArrowUp,ArrowUpDown,ArrowRight,ChartNoAxesCombined,ChevronRight,Rows3,Scale,RefreshCw,Info,TriangleAlert} from "lucide-react";
+import {ArrowDown,ArrowUp,ArrowUpDown,ArrowRight,ChartNoAxesCombined,ChevronRight,Rows3,Scale,RefreshCw,Info,TriangleAlert,GitCompareArrows} from "lucide-react";
+import StrategyPanel,{StrategyNotice} from "./StrategyPanel";
+import {comparison} from "./strategyAllocation.mjs";
 import {useIntraday} from "./useIntraday";
 import LivePanel,{Notice,QuoteDetail} from "./LivePanel";
 import {saveSetup} from "./useDaily";
@@ -62,14 +64,18 @@ function Positions({book,plan,session,select,viewAdvice,edit}){
   </>
 }
 
-export default function HoldingsPanel({board,setup,open,edit,update,onSell,CloseDialog,busy,session,refresh,stamp,errors,cached,rules}) {
+export default function HoldingsPanel({board,setup,open,edit,update,onSell,CloseDialog,busy,session,refresh,stamp,errors,cached,rules,strategies}) {
   const [closing,setClosing]=useState(null);
   const [error,setError]=useState("");
-  const [mode,setMode]=useState("book");
+  const [requestedMode,setMode]=useState("book");
   const [selected,select]=useState("");
   const feed=useIntraday(board,busy);
   const book=feed.view.book;
   const plan=dailyPlan(board,busy);
+  const summary=comparison(feed.view,plan,strategies);
+  const compare=summary.rows.length>0;
+  const mode=requestedMode==="models"&&!compare?"book":requestedMode;
+  const showModels=mode==="models"&&compare;
   const chosen=feed.view.rows.find(r=>r.symbol===selected);
   const current=book.rows.find(r=>r.symbol===selected);
   const viewAdvice=symbol=>{
@@ -104,6 +110,7 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
     {closing&&<CloseDialog position={closing} account={setup.account} onSell={closePosition} message={error}
       onCancel={()=>setClosing(null)} onRemove={()=>{setClosing(null);edit()}}/>}
     {chosen&&<QuoteDetail key={selected} row={chosen} feed={feed} market={board.market} intraday={mode==="flow"} close={()=>select("")} open={open} advice={viewAdvice}
+      dailyFirst={showModels} strategy={strategies.rows[selected]}
       record={current?.cost!=null?()=>{setError("");setClosing({...current,stock:{price:current.price??""}})}:null}/>}
     <Summary board={board} feed={feed} edit={edit} open={open}/>
     <div className="wn-alerts">
@@ -116,13 +123,15 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
     {!!missing.length&&<p className="wn-warn">Thiếu giá vốn {missing.map(r=>r.symbol).join(", ")}. <button className="underline" onClick={edit}>Bổ sung</button></p>}
     <div className="wn-layout">
       <section className="wn-box wn-main" id="wn-views">
-        <div className="wn-views" role="group" aria-label="Chế độ xem danh mục">
-          {[["book","Đang giữ",Rows3],["flow","Dòng tiền",ChartNoAxesCombined],["plan","Kế hoạch",Scale]].map(([key,label,Icon])=>
+        <div className={"wn-views"+(compare?" wn-tabs-four":"")} role="group" aria-label="Chế độ xem danh mục">
+          {[["book","Đang giữ",Rows3],["flow","Dòng tiền",ChartNoAxesCombined],["plan","Kế hoạch",Scale],...(compare?[["models","A56 · B63",GitCompareArrows]]:[])].map(([key,label,Icon])=>
             <button key={key} aria-pressed={mode===key} onClick={()=>setMode(key)}>
               <Icon size={16}/>{label}{key==="book"&&<span>{book.rows.length}</span>}
               {key==="flow"&&!!feed.view.alerts.length&&<span className="wn-ping">{feed.view.alerts.length}</span>}
             </button>)}
         </div>
+        {compare&&!showModels&&<StrategyNotice summary={summary} busy={strategies.busy} show={()=>setMode("models")}/>}
+        {showModels&&<StrategyPanel summary={summary} session={session} select={select} viewAdvice={viewAdvice} busy={strategies.busy} refresh={refresh}/>}
         <div hidden={mode!=="book"}><Positions book={book} plan={plan} session={session} select={select} viewAdvice={viewAdvice} edit={edit}/></div>
         {mode==="flow"&&<LivePanel feed={feed} board={board} select={select}/>}
         <div hidden={mode!=="plan"} className="wn-plan">
