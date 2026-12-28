@@ -37,8 +37,8 @@ export function completedBars(symbol, data, through) {
   return [...days.values()].filter(Boolean).sort((a,b) => a.date.localeCompare(b.date)).slice(-count);
 }
 
-async function candles(symbol, date, budget, failures) {
-  const response = await fetch(endpoint, {
+async function candles(symbol, date, budget, failures, send) {
+  const response = await send(endpoint, {
     method: "POST", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
@@ -50,7 +50,7 @@ async function candles(symbol, date, budget, failures) {
   if (!response.ok || Number(response.headers.get("Content-Length")) > 128 * 1024) {
     failures[symbol] = response.ok ? "size" : response.status;
     await response.body?.cancel();
-    if ([403, 429].includes(response.status)) return null;
+    if ([401, 403, 429].includes(response.status)) return null;
     return [];
   }
   const bars = completedBars(symbol, await response.json(), date);
@@ -63,7 +63,7 @@ const current = (s, bars, date) => bars?.length >= 60 &&
 
 // Vietcap's daily chart endpoint returns an empty list for multi-symbol POSTs.
 // Bound both concurrency and total work. All browsers share these public bars.
-async function populate(state) {
+async function populate(state, send) {
   const {date, series} = state;
   const budget = AbortSignal.timeout(23000);
   const queue = symbols.filter(s => !current(s, series[s], date));
@@ -72,11 +72,17 @@ async function populate(state) {
   async function worker() {
     while (!budget.aborted && !throttled && queue.length) {
       const symbol = queue.shift();
-      const bars = await candles(symbol, date, budget, failures).catch(error => {
+      const bars = await candles(symbol, date, budget, failures, send).catch(error => {
         failures[symbol] = error?.name === "TimeoutError" ? "timeout" : "network";
         return [];
       });
       if (bars === null) { throttled = true; return; }
+      // No stock can produce a verified model without its benchmark.
+      // Stop the queue if even the independent retry of VNINDEX failed.
+      if (symbol === marketSymbol && !bars.length && failures[symbol] === 400) {
+        throttled = true;
+        return;
+      }
       if (bars.length) series[symbol] = bars;
       else failed.push(symbol);
     }
@@ -98,7 +104,7 @@ async function populate(state) {
   state.retryAt = missing.length ? Date.now() + 60000 : state.expiresAt;
 }
 
-export function createStrategySource() {
+export function createStrategySource(send = fetch) {
   let saved;
   return async function snapshot() {
     const now = Date.now();
@@ -108,7 +114,7 @@ export function createStrategySource() {
     }
     const state = saved;
     if (now >= state.retryAt && !state.job) {
-      state.job = populate(state).finally(() => {state.job = null;});
+      state.job = populate(state, send).finally(() => {state.job = null;});
     }
     await state.job;
     return state.snapshot;

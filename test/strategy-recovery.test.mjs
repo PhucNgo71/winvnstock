@@ -8,9 +8,9 @@ import {fixture} from "./preview-fixture.mjs"
 const date="2026-12-25"
 const fetchedAt="2026-12-28T02:20:00Z"
 const snapshot={date,fetchedAt,series:{VNINDEX:[{date,c:1000}]}}
-test("the benchmark gets a bounded retry on widespread failures, except provider throttling",async t=>{
-  t.mock.method(Date,"now",()=>Date.parse(fetchedAt))
-  for(const status of [400,429,403]){
+test("a rejected benchmark stops the basket, transient service errors get a bounded retry",async t=>{
+  for(const status of [400,429,403,401,503]){
+    t.mock.method(Date,"now",()=>Date.parse(fetchedAt))
     const calls=[]
     t.mock.method(globalThis,"fetch",async (_,params)=>{
       calls.push(JSON.parse(params.body).symbols[0])
@@ -21,8 +21,8 @@ test("the benchmark gets a bounded retry on widespread failures, except provider
     assert.equal(result.missing.length,43)
     assert.equal(result.indexIssue,status)
     assert.equal(await get(),result)
-    assert.equal(calls.filter(x=>x==="VNINDEX").length,status===400?2:1)
-    assert.ok(calls.length<=(status===400?44:5))
+    assert.equal(calls.filter(x=>x==="VNINDEX").length,status===503?2:1)
+    assert.ok(calls.length<=(status===503?44:5))
     t.mock.restoreAll()
   }
 })

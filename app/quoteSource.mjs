@@ -61,8 +61,8 @@ export function normalizeIndex(rows) {
   };
 }
 
-async function load(path, symbols, signal) {
-  const response = await fetch(BASE + path, {
+async function load(path, symbols, signal, send) {
+  const response = await send(BASE + path, {
     method: "POST", cache: "no-store", redirect: "error", signal,
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ symbols }),
@@ -76,14 +76,14 @@ async function load(path, symbols, signal) {
   return rows;
 }
 
-async function stockBatch(symbols, includePeers, signal) {
+async function stockBatch(symbols, includePeers, signal, send) {
   // The client can request at most 24 names. Only this fixed basket can be
   // appended. Use the same quote observation when a peer is also a holding.
   const names = includePeers ? [...new Set([...symbols, ...PEERS])] : symbols;
   const batchSignal = includePeers ? AbortSignal.any([signal, AbortSignal.timeout(4500)]) : signal;
   let quotes = [];
   try {
-    quotes = normalizeQuotes(await load("symbols/getList", names, batchSignal), names);
+    quotes = normalizeQuotes(await load("symbols/getList", names, batchSignal, send), names);
   } catch (err) {
     if (!includePeers || [401,403,429].includes(err.status)) return [];
   }
@@ -92,22 +92,22 @@ async function stockBatch(symbols, includePeers, signal) {
   if (includePeers && !signal.aborted) {
     const missing = symbols.filter(s => !quotes.some(q => q.symbol === s));
     if (missing.length) {
-      const rows = await load("symbols/getList", missing, signal).catch(() => []);
+      const rows = await load("symbols/getList", missing, signal, fetch).catch(() => []);
       quotes.push(...normalizeQuotes(rows, missing));
     }
   }
   return quotes;
 }
 
-export async function fetchLive(symbols) {
+export async function fetchLive(symbols, send = fetch) {
   if (!validSymbols(symbols)) throw Error("Danh sách mã không hợp lệ.");
   const clock = marketClock(Date.now());
   // Also serve the last snapshot at lunch and after ATC, until the daily cut.
   const includePeers = clock.date !== clock.closeDate && symbols.some(s => Object.hasOwn(groups, s));
   const signal = AbortSignal.timeout(9000);
   const [batch, index] = await Promise.all([
-    stockBatch(symbols, includePeers, signal),
-    load("marketIndex/getList", [INDEX], signal).then(normalizeIndex).catch(() => null),
+    stockBatch(symbols, includePeers, signal, send),
+    load("marketIndex/getList", [INDEX], signal, send).then(normalizeIndex).catch(() => null),
   ]);
   const lookup = new Map(batch.map(q => [q.symbol, q]));
   const quotes = symbols.map(s => lookup.get(s)).filter(Boolean);

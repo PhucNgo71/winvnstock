@@ -1,11 +1,12 @@
 import { cacheSeconds, createStrategySource } from "./strategySource.mjs";
+import { vietcapRequest } from "../vietcapRequest.mjs";
 
 export const runtime = "nodejs";
 export const preferredRegion = "sin1";
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 
-const snapshot = createStrategySource();
+const snapshot = createStrategySource(vietcapRequest);
 
 // The fixed public universe is identical for every viewer. No account input.
 export async function GET() {
