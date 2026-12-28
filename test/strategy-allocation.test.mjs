@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {comparison} from "../app/strategyAllocation.mjs"
+import {comparison,closeStatus} from "../app/strategyAllocation.mjs"
 
 function sample(){
   const view={clock:{active:false,date:"2026-12-25",closeDate:"2026-12-25"},book:{nav:10000},
@@ -10,6 +10,22 @@ function sample(){
   return {view,plan,strategies}
 }
 const run=({view,plan,strategies})=>comparison(view,plan,strategies)
+
+test("the scheduled session date cannot confirm fourteen missing signals after an index failure",()=>{
+  const missing={action:"missing",weight:null}
+  const rows=Array.from({length:7},()=>({data:{date:"2026-12-28",A56:missing,B63:missing}}))
+  assert.equal(closeStatus(rows,true),"Đang cập nhật")
+  assert.equal(closeStatus(rows,false,"Vietcap trả mã 400 khi tải VN-Index"),"Chưa xác minh")
+  assert.equal(closeStatus(rows,false),"Chưa xác minh")
+  assert.equal(closeStatus([],false),"Chưa xác minh")
+  rows[0].data.A56={action:"wait",weight:0}
+  assert.equal(closeStatus(rows,false),"Chốt một phần (1/14)")
+  for(const {data} of rows)Object.assign(data,{A56:{action:"wait",weight:0},B63:{action:"sell",weight:0}})
+  assert.equal(closeStatus(rows,false),"Đã chốt")
+  assert.equal(closeStatus(rows,false,"Mất kết nối"),"Chưa xác minh")
+  rows[6].data.issue="Chờ dữ liệu đúng phiên"
+  assert.equal(closeStatus(rows,false),"Chốt một phần (12/14)")
+})
 
 test("flat models flag the difference on a holding but never issue a sell",()=>{
   const props=sample(),copy=structuredClone(props)

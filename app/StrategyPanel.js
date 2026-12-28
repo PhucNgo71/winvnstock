@@ -3,6 +3,7 @@ import {useState} from "react"
 import {Activity,ArrowRight,ChartNoAxesCombined,ChevronDown,Info} from "lucide-react"
 import {day,pct,number,time} from "./portfolioDisplay.mjs"
 import {models} from "./strategyGroups.mjs"
+import {closeStatus} from "./strategyAllocation.mjs"
 import "./strategyPanel.css"
 
 const actions={buy:"▲ Mua",sell:"▼ Bán",hold:"Giữ",wait:"Đứng ngoài",missing:"Chờ dữ liệu"}
@@ -63,7 +64,7 @@ function Detail({row,select,closed}){
       return <div key={id}>
         <b>{id} · {action(m)} {pct(m.weight)}{!closed&&m.date&&" · "+day(m.date)}</b>
         <p>{m.reason}</p>
-        {closed&&<p>Chốt {day(closed.date)} · {action(closed[id])} {pct(closed[id].weight)}</p>}
+        {closed&&<p>Phiên {day(closed.date)} · {action(closed[id])} {pct(closed[id].weight)}</p>}
         {Number.isFinite(diff[id])&&<span>Thực tế so với mốc {signed(diff[id])}</span>}
       </div>
     })}
@@ -76,15 +77,16 @@ export default function StrategyPanel({summary,estimate,session,select,viewAdvic
   const showing=estimate&&closedDate!==estimate.preview.date
   const {rows,valid,live,over,missing,signals,preview}=showing?estimate:summary
   const closed=showing&&Object.fromEntries(summary.rows.map(r=>[r.symbol,r.data]))
+  const status=closeStatus(summary.rows,busy,historyIssue)
   return <section className="wn-comparison" aria-label="So sánh chiến lược">
     <header><div><h3>So sánh tỷ trọng</h3>
-      <p>{showing?"Tạm tính "+day(preview.date):"Đã chốt "+day(session.date)} · Tỷ trọng thực tế {live?"trong phiên":"theo giá hiển thị"}</p></div>
+      <p>{showing?"Tạm tính "+day(preview.date):status+" "+day(session.date)} · Tỷ trọng thực tế {live?"trong phiên":"theo giá hiển thị"}</p></div>
       {busy?<span>Đang cập nhật…</span>:valid&&missing.length<rows.length&&<strong>{over.length} mã trên mốc</strong>}
     </header>
     {estimate?<div className="sc-views">
       <div role="group" aria-label="Phiên tín hiệu">
         <button type="button" aria-pressed={showing} onClick={()=>setClosedDate("")}>Tạm tính</button>
-        <button type="button" aria-pressed={!showing} onClick={()=>setClosedDate(estimate.preview.date)}>Đã chốt {day(session.date).slice(0,5)}</button>
+        <button type="button" aria-pressed={!showing} onClick={()=>setClosedDate(estimate.preview.date)}>{status} {day(session.date).slice(0,5)}</button>
       </div>
       <span>{estimate.preview.title}{estimate.preview.asOf&&" · Kiểm tra "+time(estimate.preview.asOf)}</span>
     </div>:<div className="sc-schedule">Tạm tính trong phiên · Tự cập nhật khoảng 15 giây/lần khi mở trang. Chốt từ 16h.</div>}

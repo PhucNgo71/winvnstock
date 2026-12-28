@@ -1,6 +1,21 @@
 import {models} from "./strategyGroups.mjs"
 
 const rounded=x=>Math.round(x*100)
+
+// The scheduled closing date alone does not confirm any model output.
+// Count the models separately, as one may have enough data while the other waits.
+export function closeStatus(rows,busy,issue){
+  if(busy)return "Đang cập nhật"
+  const total=rows.length*models.length
+  if(issue||!total)return "Chưa xác minh"
+  let confirmed=0
+  for(const {data} of rows)for(const id of models){
+    const m=data?.[id]
+    if(!data?.issue&&Number.isFinite(m?.weight)&&["buy","sell","wait","hold"].includes(m.action))confirmed++
+  }
+  return !confirmed?"Chưa xác minh":confirmed===total?"Đã chốt":"Chốt một phần ("+confirmed+"/"+total+")"
+}
+
 export function comparison(view,plan,strategies){
   const {clock,book}=view
   // Never generate a discrepancy from a mixture of live and stale quotes.
