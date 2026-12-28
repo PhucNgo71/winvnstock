@@ -70,7 +70,7 @@ function Detail({row,select,closed}){
     <button className="wn-link" type="button" onClick={()=>select(symbol)}><ChartNoAxesCombined size={15}/>Biểu đồ {symbol}</button>
   </div>
 }
-export default function StrategyPanel({summary,estimate,session,select,viewAdvice,busy,refresh}){
+export default function StrategyPanel({summary,estimate,session,select,viewAdvice,busy,refresh,historyIssue}){
   const [expanded,setExpanded]=useState("")
   const [closedDate,setClosedDate]=useState("")
   const showing=estimate&&closedDate!==estimate.preview.date
@@ -88,7 +88,8 @@ export default function StrategyPanel({summary,estimate,session,select,viewAdvic
       </div>
       <span>{estimate.preview.title}{estimate.preview.asOf&&" · Kiểm tra "+time(estimate.preview.asOf)}</span>
     </div>:<div className="sc-schedule">Tạm tính trong phiên · Tự cập nhật khoảng 15 giây/lần khi mở trang. Chốt từ 16h.</div>}
-    {showing&&<div className="sc-preview">
+      {!showing&&historyIssue&&<div role="status" className="sc-notice">{historyIssue}</div>}
+      {showing&&<div className="sc-preview">
       <div role="status">{preview.issue||(
         signals.length?<Estimates signals={signals}/>:missing.length===rows.length?"Chờ giá khớp hợp lệ":"Chưa có tín hiệu mua bán mới")}</div>
       <p>{!preview.issue&&<>Đối chiếu ngành {preview.peerCount}/35 mã · </>}Có thể thay đổi đến 16h. Tỷ trọng là tổng mức mô phỏng sau giao dịch.</p>

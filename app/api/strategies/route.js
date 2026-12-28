@@ -11,6 +11,11 @@ const snapshot = createStrategySource();
 export async function GET() {
   try {
     const data = await snapshot();
+    if (!data.series.VNINDEX?.length || data.indexIssue) {
+      return Response.json({indexIssue: data.indexIssue || "empty"}, {
+        status: 502, headers: {"Cache-Control": "no-store"},
+      });
+    }
     if (Object.keys(data.series).length) {
       const seconds = cacheSeconds(data);
       return Response.json(data, {headers: {

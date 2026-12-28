@@ -1,4 +1,4 @@
-import {marketClock} from "./intraday.mjs"
+import {marketClock,tradingActive} from "./intraday.mjs"
 import {groups,models} from "./strategyGroups.mjs"
 import {strategyRules} from "./strategyRules.mjs"
 import {followModel} from "./strategyTrack.mjs"
@@ -31,7 +31,7 @@ function recent(q,w){
     q.time<=w.now+3000&&vietnamDate(q.time)===w.date&&positive(q.price)&&positive(q.reference)
 }
 function candle(q,prior,w,stock){
-  if(!recent(q,w)||q.status!=="TRADING_ACTIVATED"||!positive(q.volume)||
+  if(!recent(q,w)||!tradingActive(q.status)||!positive(q.volume)||
     (w.active&&/END|CLOSE|HALT|BREAK|AUCTION|ATO|ATC/i.test(q.session||""))||
     !positive(prior?.c)||Math.abs(q.reference/prior.c-1)>.01||Math.abs(q.price/q.reference-1)>.20)return null
   if(stock&&(!positive(q.low)||!positive(q.high)||q.low>q.price||q.high<q.price))return null
@@ -61,7 +61,7 @@ export function previewStrategies(strategies,packet,now,paused=false){
   const received=packet?.asOf
   const issue=w.before?"Chờ khớp lệnh liên tục từ 9h15":
     strategies.busy?"Đang xác minh phiên trước":
-    !input||input.dates.at(-1)!==closeDate?"Chưa xác minh được dữ liệu phiên trước":
+    !input||input.dates.at(-1)!==closeDate?strategies.issue||"Chưa xác minh được dữ liệu phiên trước":
     paused||!positive(received)||received<w.minPacket||received>now+5000?"Chờ bảng giá đúng phiên":
     !recent(index,w)||Math.abs(index.price/index.reference-1)>=.15||
       Math.abs(index.reference/input.index.at(-1)-1)>.005?"VN-Index trễ hoặc lệch tham chiếu":""
@@ -89,7 +89,10 @@ export function previewStrategies(strategies,packet,now,paused=false){
   }
   if(!Object.keys(stocks).length)return result
   for(const [s,bars] of Object.entries(input.series)){
-    const bar=candle(peers.get(s),bars.at(-1),w,false)
+    // SHS resumed alongside MBS. Check its reference against Dec 23 only,
+    // leaving the two missing sessions unfilled for sector calculations.
+    const transfer=s==="SHS"&&date==="2026-12-28"&&!bars.at(-1)&&!bars.at(-2)&&bars.at(-3)?.date==="2026-12-23"
+    const bar=candle(peers.get(s),transfer?bars.at(-3):bars.at(-1),w,false)
     if(bar)result.peerCount++
     series[s]=append(bars,bar)
   }

@@ -37,7 +37,7 @@ export function completedBars(symbol, data, through) {
   return [...days.values()].filter(Boolean).sort((a,b) => a.date.localeCompare(b.date)).slice(-count);
 }
 
-async function candles(symbol, date, budget) {
+async function candles(symbol, date, budget, failures) {
   const response = await fetch(endpoint, {
     method: "POST", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -48,11 +48,14 @@ async function candles(symbol, date, budget) {
     signal: AbortSignal.any([budget, AbortSignal.timeout(6000)]),
   });
   if (!response.ok || Number(response.headers.get("Content-Length")) > 128 * 1024) {
+    failures[symbol] = response.ok ? "size" : response.status;
     await response.body?.cancel();
     if ([403, 429].includes(response.status)) return null;
     return [];
   }
-  return completedBars(symbol, await response.json(), date);
+  const bars = completedBars(symbol, await response.json(), date);
+  if (!bars.length) failures[symbol] = "empty";
+  return bars;
 }
 
 const current = (s, bars, date) => bars?.length >= 60 &&
@@ -64,12 +67,15 @@ async function populate(state) {
   const {date, series} = state;
   const budget = AbortSignal.timeout(23000);
   const queue = symbols.filter(s => !current(s, series[s], date));
-  const failed = [];
+  const failed = [], failures = {};
   let throttled = false;
   async function worker() {
     while (!budget.aborted && !throttled && queue.length) {
       const symbol = queue.shift();
-      const bars = await candles(symbol, date, budget).catch(() => []);
+      const bars = await candles(symbol, date, budget, failures).catch(error => {
+        failures[symbol] = error?.name === "TimeoutError" ? "timeout" : "network";
+        return [];
+      });
       if (bars === null) { throttled = true; return; }
       if (bars.length) series[symbol] = bars;
       else failed.push(symbol);
@@ -77,12 +83,19 @@ async function populate(state) {
   }
   const batch = () => Promise.all(Array.from({length: 5}, worker));
   await batch();
-  if (failed.length && failed.length <= 5 && !throttled && !budget.aborted) {
-    queue.push(...failed);
+  if (failed.length && !throttled && !budget.aborted) {
+    // A single missed benchmark disables every model. Prioritise that one
+    // request, without replaying a whole basket during a provider outage.
+    queue.push(...(failed.length <= 5 ? failed : failed.filter(s => s === marketSymbol)));
     await batch();
   }
   state.snapshot = {date, series: {...series}, fetchedAt: new Date(Date.now()).toISOString()};
-  state.retryAt = symbols.every(s => current(s, series[s], date)) ? state.expiresAt : Date.now() + 60000;
+  const missing = symbols.filter(s => !current(s, series[s], date));
+  if (missing.length) {
+    state.snapshot.missing = missing;
+    if (missing.includes(marketSymbol)) state.snapshot.indexIssue = failures[marketSymbol] ?? "date";
+  }
+  state.retryAt = missing.length ? Date.now() + 60000 : state.expiresAt;
 }
 
 export function createStrategySource() {

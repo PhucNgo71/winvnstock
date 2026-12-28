@@ -7,6 +7,10 @@ const pct = q => positive(q?.price)&&positive(q?.reference)?100*(q.price/q.refer
 const sum = (rows,fn) => rows.reduce((v,r)=>v+fn(r),0)
 const lots = n => Math.max(0,Math.floor(n/100)*100)
 
+// Vietcap flags live trades on the new venue with a distinct listing status.
+// Match exact values so suspensions and unknown statuses remain blocked.
+export const tradingActive=status=>status==="TRADING_ACTIVATED"||status==="TRADING_TRANSFERRED_LISTING_ACTIVATED"
+
 export function marketClock(now) {
   const vn=local(now)
   const min=vn.getUTCHours()*60+vn.getUTCMinutes()
@@ -31,7 +35,7 @@ function quoteState(q,clock,now,valid) {
   if (!valid) return "Chưa có khớp"
   if (!clock.active) return ""
   if (!fresh(q,now,clock)) return "Giá trễ"
-  if (q.status!=="TRADING_ACTIVATED"||/END|CLOSE|HALT|BREAK|AUCTION|ATO|ATC/i.test(q.session||"")) return "Chờ giao dịch"
+  if (!tradingActive(q.status)||/END|CLOSE|HALT|BREAK|AUCTION|ATO|ATC/i.test(q.session||"")) return "Chờ giao dịch"
   if (!positive(q.reference)||!positive(q.value)||!Number.isFinite(q.foreign)) return "Thiếu dữ liệu"
   return ""
 }

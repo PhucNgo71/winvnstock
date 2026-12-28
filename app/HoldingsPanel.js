@@ -136,7 +136,7 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
             </button>)}
         </div>
         {compare&&!showModels&&<StrategyNotice summary={summary} estimate={estimate} busy={strategies.busy} show={()=>setMode("models")}/>}
-        {showModels&&<StrategyPanel summary={summary} estimate={estimate} session={session} select={select} viewAdvice={viewAdvice}
+        {showModels&&<StrategyPanel summary={summary} estimate={estimate} session={session} select={select} viewAdvice={viewAdvice} historyIssue={strategies.issue}
           busy={strategies.busy} refresh={()=>{refresh();if(preview)feed.reload()}}/>}
         <div hidden={mode!=="book"}><Positions book={book} plan={plan} session={session} select={select} viewAdvice={viewAdvice} edit={edit}/></div>
         {mode==="flow"&&<LivePanel feed={feed} board={board} select={select}/>}
