@@ -13,7 +13,7 @@ export async function GET() {
   try {
     const data = await snapshot();
     if (!data.series.VNINDEX?.length || data.indexIssue) {
-      return Response.json({indexIssue: data.indexIssue || "empty"}, {
+      return Response.json({indexIssue: data.indexIssue || "empty", unavailable:data.unavailable}, {
         status: 502, headers: {"Cache-Control": "no-store"},
       });
     }

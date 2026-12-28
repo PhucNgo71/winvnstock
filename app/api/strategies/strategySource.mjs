@@ -100,6 +100,8 @@ async function populate(state, send) {
   if (missing.length) {
     state.snapshot.missing = missing;
     if (missing.includes(marketSymbol)) state.snapshot.indexIssue = failures[marketSymbol] ?? "date";
+    if (failures[marketSymbol] === 400 && Object.values(failures).every(code => code === 400))
+      state.snapshot.unavailable = true;
   }
   state.retryAt = missing.length ? Date.now() + 60000 : state.expiresAt;
 }

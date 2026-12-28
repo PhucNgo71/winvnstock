@@ -12,8 +12,12 @@ function issueText(code){
 // Only the fixed, public basket is requested. Never send the account or its holdings.
 export async function fetchStrategyFeed(date,signal){
   try{
-    const res=await fetch("/api/strategies",{signal,cache:"no-store"})
-    const snapshot=await res.json().catch(()=>null)
+    let res=await fetch("/api/strategies",{signal,cache:"no-store"})
+    let snapshot=await res.json().catch(()=>null)
+    if(res.status===502&&snapshot?.indexIssue===400&&snapshot.unavailable){
+      res=await fetch("/api/market",{signal,cache:"no-store"})
+      snapshot=await res.json().catch(()=>null)
+    }
     if(!res.ok||snapshot?.indexIssue){
       const error=snapshot?.indexIssue?issueText(snapshot.indexIssue):"Không tải được lịch sử (HTTP "+res.status+")"
       return {error,date}

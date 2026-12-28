@@ -1,6 +1,7 @@
 "use client"
 import {useEffect,useRef,useState} from "react"
 import {intradayView,marketClock} from "./intraday.mjs"
+import {marketReader} from "./marketFeed.mjs"
 
 const idle={key:"",busy:true,data:null,error:false,paused:true}
 export function useMarketFeed(key,tape=false,serverOffset=0) {
@@ -12,6 +13,7 @@ export function useMarketFeed(key,tape=false,serverOffset=0) {
   useEffect(()=>{
     if(!key)return
     let request,stopped=false,next=0,phase="",misses=0
+    const readMarket=marketReader()
     const run=async()=>{
       if(stopped||document.hidden||request)return
       const time=Date.now()+offset.current
@@ -28,12 +30,12 @@ export function useMarketFeed(key,tape=false,serverOffset=0) {
       const timeout=setTimeout(()=>controller.abort(),12000)
       setState(old=>({...(old.key===key?old:idle),key,busy:true}))
       try{
-        const url=tape?"/api/tape?symbol="+encodeURIComponent(key):"/api/live"
-        const options=tape?{}:{method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({symbols:key.split(",")})}
-        const response=await fetch(url,{...options,signal:controller.signal,cache:"no-store"})
-        if(!response.ok)throw Error()
-        const data=await response.json()
+        let data
+        if(tape){
+          const response=await fetch("/api/tape?symbol="+encodeURIComponent(key),{signal:controller.signal,cache:"no-store"})
+          if(!response.ok)throw Error()
+          data=await response.json()
+        }else data=await readMarket(key,controller.signal)
         if(tape?data.symbol!==key:!Array.isArray(data.quotes)||!Number.isSafeInteger(data.asOf)||data.asOf<=0)throw Error()
         if(!stopped&&request===controller){
           // The quote API stamps the response after fetching both feeds.

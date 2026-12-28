@@ -1,5 +1,4 @@
 import { fetchLive, validSymbols } from "../../quoteSource.mjs";
-import { vietcapRequest } from "../vietcapRequest.mjs";
 
 export const runtime = "nodejs";
 export const preferredRegion = "sin1";
@@ -45,8 +44,9 @@ export async function POST(request) {
   active++;
   requests++;
   try {
-    const snapshot = await fetchLive(symbols, vietcapRequest);
+    const snapshot = await fetchLive(symbols);
     if (snapshot.quotes.length || snapshot.index) return Response.json(snapshot, { headers });
+    if (snapshot.unavailable) return Response.json({unavailable:true}, {status:502,headers});
     return error(502, "Chưa nhận được bảng giá từ Vietcap.");
   } finally {
     active--;

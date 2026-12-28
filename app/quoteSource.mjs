@@ -92,7 +92,7 @@ async function stockBatch(symbols, includePeers, signal, send) {
   if (includePeers && !signal.aborted) {
     const missing = symbols.filter(s => !quotes.some(q => q.symbol === s));
     if (missing.length) {
-      const rows = await load("symbols/getList", missing, signal, fetch).catch(() => []);
+      const rows = await load("symbols/getList", missing, signal, send).catch(() => []);
       quotes.push(...normalizeQuotes(rows, missing));
     }
   }
@@ -105,14 +105,23 @@ export async function fetchLive(symbols, send = fetch) {
   // Also serve the last snapshot at lunch and after ATC, until the daily cut.
   const includePeers = clock.date !== clock.closeDate && symbols.some(s => Object.hasOwn(groups, s));
   const signal = AbortSignal.timeout(9000);
+  const statuses = [];
+  const tracked = async (...args) => {
+    try {
+      const response = await send(...args);
+      statuses.push(response.status);
+      return response;
+    } catch (error) { statuses.push(0); throw error; }
+  };
   const [batch, index] = await Promise.all([
-    stockBatch(symbols, includePeers, signal, send),
-    load("marketIndex/getList", [INDEX], signal, send).then(normalizeIndex).catch(() => null),
+    stockBatch(symbols, includePeers, signal, tracked),
+    load("marketIndex/getList", [INDEX], signal, tracked).then(normalizeIndex).catch(() => null),
   ]);
   const lookup = new Map(batch.map(q => [q.symbol, q]));
   const quotes = symbols.map(s => lookup.get(s)).filter(Boolean);
   const asOf = Date.now();
   const peers = includePeers && marketClock(asOf).closeDate === clock.closeDate
     ? PEERS.map(s => lookup.get(s)).filter(Boolean) : undefined;
-  return { asOf, quotes, index, ...(peers && {peers}) };
+  const unavailable = !index && !batch.length && statuses.length>=2 && statuses.every(n => n===400);
+  return { asOf, quotes, index, ...(peers && {peers}), ...(unavailable && {unavailable:true}) };
 }
