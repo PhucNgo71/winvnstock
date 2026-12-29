@@ -25,7 +25,7 @@ export function marketClock(now) {
 }
 
 function fresh(q,now,clock) {
-  if (q?.source==="SSI"||!positive(q?.time)||q.date!==clock.date||!clock.active||now-q.time>90000||q.time>now+3000) return false
+  if (q?.source==="KBS"||q?.source==="VPS"||!positive(q?.time)||q.date!==clock.date||!clock.active||now-q.time>90000||q.time>now+3000) return false
   const trade=marketClock(q.time)
   return trade.date===clock.date && trade.phase===clock.phase
 }
@@ -33,7 +33,7 @@ function fresh(q,now,clock) {
 function quoteState(q,clock,now,valid) {
   if (q?.status==="TRADING_SUSPENSION") return "Tạm ngừng"
   if (!valid) return "Chưa có khớp"
-  if (q.source==="SSI") return clock.poll&&now-q.boardAt>35000?"Bảng SSI trễ":"SSI · Chưa có giờ khớp"
+  if (q.source==="KBS") return clock.poll&&now-q.boardAt>35000?"Bảng KBS trễ":"KBS · Chưa có giờ khớp"
   if (!clock.active) return ""
   if (!fresh(q,now,clock)) return "Giá trễ"
   if (!tradingActive(q.status)||/END|CLOSE|HALT|BREAK|AUCTION|ATO|ATC/i.test(q.session||"")) return "Chờ giao dịch"
@@ -54,7 +54,7 @@ export function intradayView(board,packet,now,previous={},paused=false) {
   const lookup=new Map((packet?.quotes||[]).map(q=>[q.symbol,q]))
   const rows=board.rows.map(r=>{
     const q=lookup.get(r.symbol)
-    const stamp=q?.source==="SSI"
+    const stamp=q?.source==="KBS"
       ? q.time===null&&positive(q.boardAt)&&q.boardAt<=packet.asOf+5000&&packet.asOf-q.boardAt<=30000
       : positive(q?.time)&&q.time<=now+3000&&local(q.time).toISOString().slice(0,10)===q.date
     const valid=q?.date===clock.date&&stamp&&positive(q.price)&&positive(q.volume)&&

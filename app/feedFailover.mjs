@@ -26,32 +26,33 @@ function needsBackup(data,symbols){
 export function selectFeed(primary,backup,symbols){
   if(!backup)return primary
   const now=backup.asOf,clock=marketClock(now)
-  const good=q=>q?.source==="SSI"&&q.time===null&&valid(q,clock.date)&&positive(q.boardAt)&&
+  const good=(q,source)=>q?.source===source&&q.time===null&&valid(q,clock.date)&&positive(q.boardAt)&&
     q.boardAt<=now+3000&&now-q.boardAt<=30000
   const original=new Map(primary?.quotes.map(q=>[q.symbol,q]))
   const standby=new Map(backup.quotes.map(q=>[q.symbol,q]))
-  const ssiSymbols=[]
+  const backupSymbols=[]
   const quotes=[]
   for(const symbol of symbols){
     const a=original.get(symbol),b=standby.get(symbol)
     let use=false
-    if(held(symbol)&&!halted(a)&&!complete(a,clock,now)&&good(b)&&positive(b.volume)&&positive(b.value)){
+    if(held(symbol)&&!halted(a)&&!complete(a,clock,now)&&good(b,"KBS")&&positive(b.volume)&&positive(b.value)){
       const comparable=valid(a,clock.date)&&positive(a.volume)
-      const missing=!positive(a?.time)||!positive(a?.value)||(!Number.isFinite(a?.foreign)&&Number.isFinite(b.foreign))
+      const missing=!positive(a?.time)||!positive(a?.value)||(!Number.isFinite(a?.foreign)&&(Number.isFinite(b.foreign)||Number.isFinite(b.foreignVolume)))
       // An old last trade can mean an illiquid stock. Only switch an intact
       // stale row on evidence of more volume, not just a newer HTTP date.
       use=!comparable||b.volume>a.volume||(b.volume===a.volume&&missing&&a.price===b.price)
     }
-    if(use){quotes.push(b);ssiSymbols.push(symbol)}
+    if(use){quotes.push(b);backupSymbols.push(symbol)}
     else if(a)quotes.push(a)
   }
-  const useIndex=!current(primary?.index,clock,now)&&good(backup.index)
-  if(!useIndex&&!ssiSymbols.length)return primary
+  const useIndex=!current(primary?.index,clock,now)&&good(backup.index,"VPS")
+  if(!useIndex&&!backupSymbols.length)return primary
   const index=useIndex?backup.index:primary?.index??null
-  const mixed=quotes.length>ssiSymbols.length||!!(index&&!useIndex)
+  const mixed=quotes.length>backupSymbols.length||!!(index&&!useIndex)
   // Keep the original server stamp for any retained Vietcap observations.
-  return {...(mixed?primary:{}),asOf:mixed?primary.asOf:now,quotes,index,ssiSymbols,
-    source:mixed?"Vietcap + SSI":"SSI"}
+  return {...(mixed?primary:{}),asOf:mixed?primary.asOf:now,quotes,index,backupSymbols,
+    source:[mixed&&"Vietcap",backupSymbols.length&&"KBS",
+      (useIndex||quotes.some(q=>q.source==="KBS"&&Number.isFinite(q.foreign)))&&"VPS"].filter(Boolean).join(" + ")}
 }
 
 function validate(data,started,expectedOffset){
@@ -63,7 +64,7 @@ function validate(data,started,expectedOffset){
 }
 
 // The two Vietcap regions share a 6s budget. Leave time for an independent
-// SSI request inside the page's 12s deadline. Retry Vietcap on every poll.
+// KBS request inside the page's 12s deadline. Retry Vietcap on every poll.
 export function resilientReader(read=marketReader()){
   let offset=null
   return async function readFeed(key,signal){
@@ -81,7 +82,7 @@ export function resilientReader(read=marketReader()){
     signal?.throwIfAborted()
     if(needsBackup(primary,symbols)){
       try{
-        const res=await fetch("/api/ssi",{cache:"no-store",signal})
+        const res=await fetch("/api/reserve",{cache:"no-store",signal})
         if(res.ok)backup=validate(await res.json(),started,offset)
       }catch{
         signal?.throwIfAborted()

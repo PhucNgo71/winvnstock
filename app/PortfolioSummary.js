@@ -75,7 +75,7 @@ export function Summary({board,feed,edit,open}){
         <span className="wn-market-label">VN-Index <ArrowUpRight size={16}/></span>
         <strong>{visibleIndex?number(index.price,2):"—"}</strong>
         <span className="wn-index-line"><span className={"wn-pct "+tone(visibleIndex?v.ixChange:0)}>{visibleIndex?change(v.ixChange):"—"}</span>
-          {visibleIndex?index.source==="SSI"?<span title={"Giờ nhận bảng SSI "+time(index.boardAt)}>SSI</span>:time(index.time):"Chờ chỉ số"}</span>
+          {visibleIndex?index.source==="VPS"?<span title={"Giờ bảng VPS "+time(index.boardAt)}>VPS</span>:time(index.time):"Chờ chỉ số"}</span>
         {!board.market.issue&&board.market.bars.length>=20&&<span className="wn-trace-box"><IndexTrace bars={board.market.bars}/>20 phiên</span>}
       </button>
     </div>

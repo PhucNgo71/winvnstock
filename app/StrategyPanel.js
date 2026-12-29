@@ -133,7 +133,7 @@ export default function StrategyPanel({summary,estimate,session,select,viewAdvic
         <p><b>B63</b> cần lần đầu đủ điều kiện về giá trên MA10, vượt nền, CMF20 dương, thanh khoản và sức mạnh nhóm ngành. Hoạt động ngành ước tính từ giá và khối lượng của 35 mã đối chiếu.</p>
         <p>Chia đều vốn cho 7 mã. Khi VN-Index trên MA20 và MA20 trên MA50, mốc mua là 5,36% với A56 và 7,14% với B63. Khi chỉ vượt MA50, mốc là 2,68% và 3,57%. Giữ mốc lúc mua cho đến tín hiệu thoát.</p>
         <p>Giá đóng cửa không vượt MA20 hoặc VN-Index không vượt MA50 sẽ kích hoạt thoát nếu mô hình đang giữ. Mô phỏng khớp cuối phiên kế tiếp, chờ cổ phiếu về khi cần. Mốc mới áp dụng từ ngày tín hiệu.</p>
-        <p>Khi Vietcap gặp lỗi, ứng dụng có thể hiển thị bảng giá SSI. A56 và B63 tạm dừng tín hiệu trong phiên cho mã chưa xác minh được giờ khớp hoặc cho tất cả mã nếu thiếu giờ cập nhật VN-Index.</p>
+        <p>Khi Vietcap gặp lỗi, ứng dụng có thể hiển thị bảng giá KBS. A56 và B63 tạm dừng tín hiệu trong phiên cho mã chưa xác minh được giờ khớp hoặc cho tất cả mã nếu thiếu giờ cập nhật VN-Index.</p>
         <p>Hai mô hình độc lập, không cộng tỷ trọng. Dữ liệu ngày từ Vietcap và CafeF. Cảnh báo chỉ hiện trong ứng dụng, không tự đặt lệnh và không bảo đảm giới hạn lỗ 5%.</p>
       </details>
     </div>

@@ -17,7 +17,7 @@ const button="inline-flex gap-2 items-center text-xs font-medium rounded-lg bord
 const symbols=Object.keys(groups)
 const positive=n=>Number.isFinite(n)&&n>0
 
-function SSICheck(){
+function KBSCheck(){
   const [checking,setChecking]=useState(false)
   const [result,setResult]=useState("")
   const request=useRef(null)
@@ -30,19 +30,20 @@ function SSICheck(){
     setChecking(true)
     setResult("")
     try{
-      const response=await fetch("/api/ssi",{cache:"no-store",signal:controller.signal})
+      const response=await fetch("/api/reserve",{cache:"no-store",signal:controller.signal})
       if(!response.ok)throw Error()
       const {quotes}=await response.json()
-      const rows=symbols.map(s=>quotes.find(q=>q?.symbol===s&&q.source==="SSI"))
+      const rows=symbols.map(s=>quotes.find(q=>q?.symbol===s&&q.source==="KBS"))
         .filter(q=>q?.date&&positive(q.boardAt)&&[q.price,q.volume,q.value].every(positive))
       if(!rows.length)throw Error()
       const dates=[...new Set(rows.map(q=>date(q.date)))]
       const received=Math.max(...rows.map(q=>q.boardAt))
       const foreign=rows.filter(q=>Number.isFinite(q.foreign)).length
-      setResult("Phiên "+dates.join(", ")+" · Giờ nhận bảng SSI "+time(received)+
-        " · Đủ giá, khối lượng và giá trị khớp "+rows.length+"/"+symbols.length+" mã · Đủ cả hai chiều khối ngoại "+foreign+"/"+symbols.length+" mã.")
+      const foreignVolume=rows.filter(q=>Number.isFinite(q.foreignVolume)).length
+      setResult("Phiên "+dates.join(", ")+" · Giờ bảng KBS "+time(received)+
+        " · Đủ giá, khối lượng và giá trị khớp "+rows.length+"/"+symbols.length+" mã · Ngoại ròng theo khối lượng "+foreignVolume+"/"+symbols.length+" mã · Theo giá trị đối chiếu VPS "+foreign+"/"+symbols.length+" mã.")
     }catch{
-      setResult(controller.signal.aborted?"SSI phản hồi quá chậm. Hãy thử lại.":"Chưa nhận được bảng giá SSI hợp lệ. Hãy thử lại.")
+      setResult(controller.signal.aborted?"KBS phản hồi quá chậm. Hãy thử lại.":"Chưa nhận được bảng giá KBS hợp lệ. Hãy thử lại.")
     }finally{
       clearTimeout(timeout)
       request.current=null
@@ -51,9 +52,9 @@ function SSICheck(){
   }
   return <div className="px-4 sm:px-5 pb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-stone-600">
     <button type="button" className={button} disabled={checking} onClick={check}>
-      {checking?"Đang kiểm tra…":"Kiểm tra SSI"}
+      {checking?"Đang kiểm tra…":"Kiểm tra dự phòng"}
     </button>
-    <span role="status" className="flex-1 min-w-40 leading-5">{result||"Kiểm tra riêng 7 mã, không thay đổi nguồn đang dùng."}</span>
+    <span role="status" className="flex-1 min-w-40 leading-5">{result||"Thử KBS và VPS cho 7 mã, không đổi nguồn đang dùng."}</span>
   </div>
 }
 
@@ -113,10 +114,10 @@ export function QuoteDetail({row,feed,market,intraday,close,open,record,advice,s
         ["Giá trị khớp",q?.value!=null?fmt(q.value/1e9,2)+" tỷ":"—"],
         ["Ngoại ròng",q?.foreign!=null?flow(q.foreign)+" tỷ":"—"]
       ].map(([k,v])=><div key={k}>{k}<b>{v}</b></div>)}</div>
-      {q?.source==="SSI"&&<p className="mb-2 text-xs leading-5 text-stone-700">
-        Giờ nhận bảng SSI {time(q.boardAt)} · Chưa xác minh giờ khớp.
-        {(Number.isFinite(q.buyVolume)||Number.isFinite(q.sellVolume))&&
-          <> Lũy kế từ đầu phiên · Mua chủ động {fmt(q.buyVolume)} cp · Bán chủ động {fmt(q.sellVolume)} cp.</>}
+      {q?.source==="KBS"&&<p className="mb-2 text-xs leading-5 text-stone-700">
+        Giờ nhận bảng KBS {time(q.boardAt)} · Chưa xác minh giờ khớp.
+        {Number.isFinite(q.foreignVolume)&&
+          <> Khối ngoại mua bán ròng {signed(q.foreignVolume)} cp. {Number.isFinite(q.foreign)?"Giá trị từ VPS.":"Chưa xác nhận được giá trị bằng đồng."}</>}
       </p>}
       {row.status&&<p className="wn-warn">{feed.error?"Đang dùng giá đã lưu":row.status} · Kiểm tra ngày dữ liệu trước khi so sánh.</p>}
       {estimate&&<PreviewStrip preview={estimate}/>}
@@ -138,14 +139,14 @@ export function QuoteDetail({row,feed,market,intraday,close,open,record,advice,s
 
 export function Notice({feed,board}) {
   const {view:v,busy,data,error}=feed
-  const ssi=data?.ssiSymbols||[]
-  const indexSSI=v.index?.source==="SSI"
-  const waiting=v.rows.filter(r=>r.quantity&&r.status&&!ssi.includes(r.symbol)).map(r=>r.symbol)
+  const reserve=data?.backupSymbols||[]
+  const indexVPS=v.index?.source==="VPS"
+  const waiting=v.rows.filter(r=>r.quantity&&r.status&&!reserve.includes(r.symbol)).map(r=>r.symbol)
   const pending=v.rows.filter(r=>r.pending).map(r=>r.symbol)
   const message=error?"Chưa nhận được bảng giá mới. Tạm dừng cảnh báo."+(v.clock.poll?" Tự thử lại mỗi 15 giây khi đang mở trang.":""):
     !data&&busy?"Đang lấy giá và khối ngoại…":
     !v.clock.active?"Cảnh báo mua bán tạm nghỉ ngoài giờ khớp liên tục.":
-    indexSSI?"Chưa xác minh được giờ cập nhật VN-Index từ SSI. Tạm dừng cảnh báo mua bán cho tất cả mã.":
+    indexVPS?"Chưa xác minh được giờ cập nhật VN-Index từ VPS. Tạm dừng cảnh báo mua bán cho tất cả mã.":
     !v.indexReady?"VN-Index trễ hoặc thiếu dữ liệu. Tạm ngừng cảnh báo mua bán.":
     !v.ready?"Đang xác minh dữ liệu cuối phiên. Tạm ngừng cảnh báo mua bán.":
     v.alerts.length?"Tín hiệu trong phiên":pending.length?"Chờ lượt khớp mới để xác nhận "+pending.join(", ")+".":"Chưa có mã nào xác nhận tín hiệu mua bán."
@@ -154,8 +155,8 @@ export function Notice({feed,board}) {
     <div role="status" aria-live="polite">
       <div className="flex gap-2 items-start text-[#183e33]"><Bell className="shrink-0 mt-0.5" size={16}/><span>
         {v.clock.date!==v.clock.closeDate&&<b>Thuật toán gốc · </b>}{message}</span></div>
-      {!error&&ssi.length>0&&<p className="text-amber-900 mt-1 text-xs leading-5">
-        <b>Đã chuyển sang SSI · {ssi.join(", ")}.</b> Chờ xác minh giờ khớp để bật lại cảnh báo trong phiên và tín hiệu tạm tính A56, B63 cho các mã này.
+      {!error&&reserve.length>0&&<p className="text-amber-900 mt-1 text-xs leading-5">
+        <b>Đã chuyển sang KBS · {reserve.join(", ")}.</b> Chờ xác minh giờ khớp để bật lại cảnh báo trong phiên và tín hiệu tạm tính A56, B63 cho các mã này.
       </p>}
       {v.risk&&<p className="font-semibold text-rose-800 mt-2">Mức giảm so với mốc gốc đã chạm ngưỡng {fmt(board.limit)} đ. Dừng mua và rà soát rủi ro.</p>}
       {!!v.alerts.length&&<div className="mt-2 flex flex-wrap gap-2">
@@ -178,7 +179,7 @@ function Cell({label,children,className=""}){
 }
 function Row({row:r,clock,selected,onSelect,peak}) {
   const q=r.quote
-  const ssi=q?.source==="SSI"
+  const reserve=q?.source==="KBS"
   const net=q?.foreign
   const amount=Number.isFinite(q?.value)?q.value/1e9:null
   const a=r.alert
@@ -192,26 +193,22 @@ function Row({row:r,clock,selected,onSelect,peak}) {
       <button type="button" aria-expanded={selected} aria-label={"Biểu đồ trong phiên "+r.symbol}
         className="text-left font-bold text-[#183e33] hover:underline" onClick={onSelect}>
         <span className="flex flex-wrap items-center gap-1">{r.symbol}<ChartNoAxesCombined size={14}/>
-          {ssi&&<small className="text-amber-900">SSI</small>}
+          {reserve&&<small className="text-amber-900">KBS</small>}
         </span>
         <span className="text-[11px] font-normal text-stone-500">{r.quantity?fmt(r.quantity)+" cp":"Theo dõi mua"}</span>
       </button>
     </td>
     <Cell label="Giá / %"><b>{fmt(q?.price)}</b><span className={"block text-xs "+tone(r.change)}>{signed(r.change,"%")}</span></Cell>
     <Cell label="Giờ khớp">{time(q?.time)}
-      {ssi&&<span className="block text-[11px] text-stone-600">Giờ nhận bảng SSI<br/>{time(q.boardAt)}</span>}
+      {reserve&&<span className="block text-[11px] text-stone-600">Giờ nhận bảng KBS<br/>{time(q.boardAt)}</span>}
       {(live||r.status)&&<span className="block lg:hidden mt-0.5">{badge}</span>}
     </Cell>
     <Cell label="GT khớp · tỷ" className="max-lg:text-left">{fmt(amount,2)}
       <span className="block text-stone-500 text-[11px]">{q?fmt(q.volume)+" cp":"—"}</span>
-      {ssi&&(Number.isFinite(q.buyVolume)||Number.isFinite(q.sellVolume))&&
-        <span className="block text-[11px]">Chủ động (cp)<br/>
-          <span className="text-emerald-800">Mua {fmt(q.buyVolume)}</span><br/>
-          <span className="text-rose-800">Bán {fmt(q.sellVolume)}</span>
-        </span>}
     </Cell>
     <Cell label="Ngoại ròng · tỷ" className={tone(net)}>
       <b>{flow(net)}</b>
+      {reserve&&Number.isFinite(q.foreignVolume)&&<span className={"block text-[11px] "+tone(q.foreignVolume)}>{signed(q.foreignVolume)} cp</span>}
       <span className="block relative mx-auto lg:ml-auto lg:mr-0 my-1 max-lg:mr-0 w-full max-w-24 rounded-sm h-1.5 bg-stone-200">
         {Number.isFinite(net)&&<span className={"absolute block h-full rounded-sm "+(net<0?"bg-rose-500 right-1/2":"bg-emerald-600 left-1/2")} style={{width:50*Math.abs(net)/peak+"%"}}/>}
         <span className="absolute inset-y-0 left-1/2 w-px bg-stone-400"/>
@@ -241,7 +238,7 @@ export default function LivePanel({feed,select}){
       <div className="text-sm">
         <span className="text-stone-600">VN-Index </span><b>{showing?fmt(index.price,2):"—"}</b>
         {showing&&<><b className={"ml-2 "+tone(v.ixChange)}>{signed(v.ixChange,"%")}</b>
-          <p className="mt-1 text-xs text-stone-600">{index.source==="SSI"?"Giờ nhận bảng SSI "+time(index.boardAt):
+          <p className="mt-1 text-xs text-stone-600">{index.source==="VPS"?"Giờ bảng VPS "+time(index.boardAt):
             time(index.time)+" · "+fmt(index.up)+" tăng · "+fmt(index.down)+" giảm"}</p></>}
       </div>
       <div className="flex items-center gap-3">
@@ -251,7 +248,7 @@ export default function LivePanel({feed,select}){
 
       </div>
     </div>
-    <SSICheck/>
+    <KBSCheck/>
     <div className="overflow-x-auto">
       <table className="w-full text-sm block lg:table">
         <thead className="hidden lg:table-header-group bg-stone-100 text-stone-600 text-xs">
@@ -271,7 +268,7 @@ export default function LivePanel({feed,select}){
           <p><b>Cân nhắc bán</b> khi kế hoạch cuối phiên đã đề xuất giảm, giá giảm ít nhất 0,5% so với tham chiếu, khối ngoại bán ròng và giá dưới MA20 hoặc yếu hơn VN-Index.</p>
           <p><b>Cân nhắc mua lại</b> khi kế hoạch cho phép mua, giá tăng ít nhất 0,5%, không yếu hơn VN-Index, trên MA20 và MA50, khối ngoại mua ròng. Chỉ số phải tăng với số mã tăng nhiều hơn số mã giảm.</p>
           <p>Số lượng tối đa nằm trong kế hoạch cuối phiên, tính theo lô 100. Chỉ dùng tiền khả dụng đã nhập. Cập nhật số dư sau khi giao dịch. Các quy tắc tham khảo chưa được kiểm định lợi nhuận và không tự đặt lệnh.</p>
-          <p>Nếu <a className="underline" href="https://trading.vietcap.com.vn/" target="_blank" rel="noreferrer">Vietcap</a> gặp lỗi, bảng tự chuyển sang SSI cho các mã có dữ liệu. SSI cung cấp giá và dòng tiền lũy kế. Giờ nhận bảng khác với giờ khớp. Cảnh báo của mã liên quan tạm dừng đến khi xác minh được giờ khớp. Đối chiếu bảng giá công ty chứng khoán trước khi quyết định.</p>
+          <p>Nếu <a className="underline" href="https://trading.vietcap.com.vn/" target="_blank" rel="noreferrer">Vietcap</a> gặp lỗi, bảng tự chuyển sang KBS cho các mã có dữ liệu. KBS cung cấp giá, giá trị khớp và ngoại ròng theo số cổ phiếu. Chỉ hiện ngoại ròng bằng tiền khi dữ liệu VPS khớp với KBS. Giờ bảng khác với giờ khớp. Cảnh báo của mã liên quan tạm dừng đến khi xác minh được giờ khớp. Đối chiếu bảng giá công ty chứng khoán trước khi quyết định.</p>
         </div>
       </details>
     </div>

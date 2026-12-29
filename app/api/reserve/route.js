@@ -1,4 +1,4 @@
-import {fetchSsi} from "../../ssiSource.mjs"
+import {fetchKbs} from "../../kbsSource.mjs"
 
 export const runtime="nodejs"
 export const preferredRegion="sin1"
@@ -13,11 +13,11 @@ let job=null,last=null
 export async function GET(){
   try{
     if(!last||Date.now()-last.asOf>=4000){
-      job??=fetchSsi().finally(()=>{job=null})
+      job??=fetchKbs().finally(()=>{job=null})
       last=await job
     }
     return Response.json(last,{headers})
   }catch{
-    return Response.json({error:"Chưa nhận được bảng giá SSI đúng phiên."},{status:502,headers})
+    return Response.json({error:"Chưa nhận được bảng giá KBS đúng phiên."},{status:502,headers})
   }
 }
