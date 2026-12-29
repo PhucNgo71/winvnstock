@@ -19,6 +19,6 @@ export async function GET(request) {
   try {
     return reply(await fetchTape(symbol, request.signal), 200);
   } catch {
-    return reply({error:"Chưa lấy được dữ liệu khớp lệnh từ Vietcap."}, 502);
+    return reply({error:"Chưa lấy được dữ liệu khớp lệnh."}, 502);
   }
 }

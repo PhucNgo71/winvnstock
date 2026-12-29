@@ -27,7 +27,7 @@ function windowAt(now){
 }
 
 function recent(q,w){
-  return q?.date===w.date&&positive(q.time)&&q.time>=w.min&&q.time<=w.end+3000&&
+  return q?.source!=="SSI"&&q?.date===w.date&&positive(q.time)&&q.time>=w.min&&q.time<=w.end+3000&&
     q.time<=w.now+3000&&vietnamDate(q.time)===w.date&&positive(q.price)&&positive(q.reference)
 }
 function candle(q,prior,w,stock){
@@ -63,6 +63,7 @@ export function previewStrategies(strategies,packet,now,paused=false){
     strategies.busy?"Đang xác minh phiên trước":
     !input||input.dates.at(-1)!==closeDate?strategies.issue||"Chưa xác minh được dữ liệu phiên trước":
     paused||!positive(received)||received<w.minPacket||received>now+5000?"Chờ bảng giá đúng phiên":
+    index?.source==="SSI"?"Chờ xác minh giờ cập nhật VN-Index":
     !recent(index,w)||Math.abs(index.price/index.reference-1)>=.15||
       Math.abs(index.reference/input.index.at(-1)-1)>.005?"VN-Index trễ hoặc lệch tham chiếu":""
   const result={date,active:w.active,before:w.before,title:w.title,asOf:issue?null:received,issue,rows:{},peerCount:0}
@@ -81,6 +82,7 @@ export function previewStrategies(strategies,packet,now,paused=false){
     const bar=issue?null:candle(q,latest,w,true)
     const problem=issue||(!transfer&&daily.issue)||(
       q?.status==="TRADING_SUSPENSION"?"Tạm ngừng giao dịch":
+      q?.source==="SSI"?"Bảng SSI chưa xác nhận giờ khớp lệnh":
       !recent(q,w)?"Chưa có giá khớp đủ mới":
       !bar?"Chờ xác minh tham chiếu, giá và khối lượng":"")
     result.rows[s]={symbol:s,date,time:problem?null:q.time,issue:problem,

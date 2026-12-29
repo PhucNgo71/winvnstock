@@ -4,7 +4,7 @@ import DailyCharts from "./DailyCharts"
 import {Activity,Bell,ChartNoAxesCombined,RefreshCw,X} from "lucide-react"
 import {useMarketFeed} from "./useIntraday"
 import LiveChart from "./LiveChart"
-import {models} from "./strategyGroups.mjs"
+import {groups,models} from "./strategyGroups.mjs"
 
 const fmt=(n,d=0)=>Number.isFinite(n)?n.toLocaleString("vi-VN",{maximumFractionDigits:d}):"—"
 const signed=(n,unit="")=>Number.isFinite(n)?(n>0?"+":"")+fmt(n,2)+unit:"—"
@@ -14,6 +14,48 @@ const date=d=>d?.split("-").reverse().join("/")||"—"
 const time=t=>t?new Date(t+7*3600000).toISOString().slice(11,19):"—"
 const flow=v=>!Number.isFinite(v)?"—":Math.abs(v)>0&&Math.abs(v)<1e7?(v>0?"+":"−")+"<0,01":signed(v/1e9)
 const button="inline-flex gap-2 items-center text-xs font-medium rounded-lg border border-stone-300 px-3 py-2 bg-white hover:bg-stone-50 disabled:opacity-60"
+const symbols=Object.keys(groups)
+const positive=n=>Number.isFinite(n)&&n>0
+
+function SSICheck(){
+  const [checking,setChecking]=useState(false)
+  const [result,setResult]=useState("")
+  const request=useRef(null)
+  useEffect(()=>()=>request.current?.abort(),[])
+  async function check(){
+    if(request.current)return
+    const controller=new AbortController()
+    request.current=controller
+    const timeout=setTimeout(()=>controller.abort(),10000)
+    setChecking(true)
+    setResult("")
+    try{
+      const response=await fetch("/api/ssi",{cache:"no-store",signal:controller.signal})
+      if(!response.ok)throw Error()
+      const {quotes}=await response.json()
+      const rows=symbols.map(s=>quotes.find(q=>q?.symbol===s&&q.source==="SSI"))
+        .filter(q=>q?.date&&positive(q.boardAt)&&[q.price,q.volume,q.value].every(positive))
+      if(!rows.length)throw Error()
+      const dates=[...new Set(rows.map(q=>date(q.date)))]
+      const received=Math.max(...rows.map(q=>q.boardAt))
+      const foreign=rows.filter(q=>Number.isFinite(q.foreign)).length
+      setResult("Phiên "+dates.join(", ")+" · Giờ nhận bảng SSI "+time(received)+
+        " · Đủ giá, khối lượng và giá trị khớp "+rows.length+"/"+symbols.length+" mã · Đủ cả hai chiều khối ngoại "+foreign+"/"+symbols.length+" mã.")
+    }catch{
+      setResult(controller.signal.aborted?"SSI phản hồi quá chậm. Hãy thử lại.":"Chưa nhận được bảng giá SSI hợp lệ. Hãy thử lại.")
+    }finally{
+      clearTimeout(timeout)
+      request.current=null
+      setChecking(false)
+    }
+  }
+  return <div className="px-4 sm:px-5 pb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-stone-600">
+    <button type="button" className={button} disabled={checking} onClick={check}>
+      {checking?"Đang kiểm tra…":"Kiểm tra SSI"}
+    </button>
+    <span role="status" className="flex-1 min-w-40 leading-5">{result||"Kiểm tra riêng 7 mã, không thay đổi nguồn đang dùng."}</span>
+  </div>
+}
 
 const previewActions={
   buy:["▲ Mua","bg-emerald-800 text-white"],sell:["▼ Bán","bg-rose-800 text-white"],
@@ -46,6 +88,7 @@ function PreviewStrip({preview}) {
 export function QuoteDetail({row,feed,market,intraday,close,open,record,advice,strategy,dailyFirst,preview}) {
   const ref=useRef(null)
   const {clock}=feed.view
+  const q=row.quote
   const [minute,showMinute]=useState(!dailyFirst&&(intraday||clock.active||!row.daily.bars.length))
   const tape=useMarketFeed(minute?row.symbol:"",true,feed.serverOffset)
   const estimate=preview?.symbol===row.symbol&&preview.date===clock.date?preview:null
@@ -66,10 +109,15 @@ export function QuoteDetail({row,feed,market,intraday,close,open,record,advice,s
         <button type="button" aria-label="Đóng biểu đồ" className="wn-button" onClick={close}><X size={18}/></button>
       </div>
       <div className="wn-detail-kpi">{[
-        [row.quote?"Giá khớp":"Giá gần nhất",fmt(row.price)+" đ"],["Ngày giá",date(row.last?.date)],
-        ["Giá trị khớp",row.quote?.value!=null?fmt(row.quote.value/1e9,2)+" tỷ":"—"],
-        ["Ngoại ròng · Vietcap",row.quote?.foreign!=null?flow(row.quote.foreign)+" tỷ":"—"]
+        [q?"Giá khớp · "+(q.source||"Vietcap"):"Giá gần nhất",fmt(row.price)+" đ"],["Ngày giá",date(row.last?.date)],
+        ["Giá trị khớp",q?.value!=null?fmt(q.value/1e9,2)+" tỷ":"—"],
+        ["Ngoại ròng",q?.foreign!=null?flow(q.foreign)+" tỷ":"—"]
       ].map(([k,v])=><div key={k}>{k}<b>{v}</b></div>)}</div>
+      {q?.source==="SSI"&&<p className="mb-2 text-xs leading-5 text-stone-700">
+        Giờ nhận bảng SSI {time(q.boardAt)} · Chưa xác minh giờ khớp.
+        {(Number.isFinite(q.buyVolume)||Number.isFinite(q.sellVolume))&&
+          <> Lũy kế từ đầu phiên · Mua chủ động {fmt(q.buyVolume)} cp · Bán chủ động {fmt(q.sellVolume)} cp.</>}
+      </p>}
       {row.status&&<p className="wn-warn">{feed.error?"Đang dùng giá đã lưu":row.status} · Kiểm tra ngày dữ liệu trước khi so sánh.</p>}
       {estimate&&<PreviewStrip preview={estimate}/>}
       <div className="wn-switch wn-chart-switch" role="group" aria-label="Khung biểu đồ">
@@ -90,11 +138,14 @@ export function QuoteDetail({row,feed,market,intraday,close,open,record,advice,s
 
 export function Notice({feed,board}) {
   const {view:v,busy,data,error}=feed
-  const waiting=v.rows.filter(r=>r.quantity&&r.status).map(r=>r.symbol)
+  const ssi=data?.ssiSymbols||[]
+  const indexSSI=v.index?.source==="SSI"
+  const waiting=v.rows.filter(r=>r.quantity&&r.status&&!ssi.includes(r.symbol)).map(r=>r.symbol)
   const pending=v.rows.filter(r=>r.pending).map(r=>r.symbol)
-  const message=error?"Chưa nhận được bảng giá mới từ Vietcap. Tạm dừng cảnh báo."+(v.clock.poll?" Tự thử lại mỗi 15 giây khi đang mở trang.":""):
-    !data&&busy?"Đang lấy giá và khối ngoại từ Vietcap…":
+  const message=error?"Chưa nhận được bảng giá mới. Tạm dừng cảnh báo."+(v.clock.poll?" Tự thử lại mỗi 15 giây khi đang mở trang.":""):
+    !data&&busy?"Đang lấy giá và khối ngoại…":
     !v.clock.active?"Cảnh báo mua bán tạm nghỉ ngoài giờ khớp liên tục.":
+    indexSSI?"Chưa xác minh được giờ cập nhật VN-Index từ SSI. Tạm dừng cảnh báo mua bán cho tất cả mã.":
     !v.indexReady?"VN-Index trễ hoặc thiếu dữ liệu. Tạm ngừng cảnh báo mua bán.":
     !v.ready?"Đang xác minh dữ liệu cuối phiên. Tạm ngừng cảnh báo mua bán.":
     v.alerts.length?"Tín hiệu trong phiên":pending.length?"Chờ lượt khớp mới để xác nhận "+pending.join(", ")+".":"Chưa có mã nào xác nhận tín hiệu mua bán."
@@ -103,6 +154,9 @@ export function Notice({feed,board}) {
     <div role="status" aria-live="polite">
       <div className="flex gap-2 items-start text-[#183e33]"><Bell className="shrink-0 mt-0.5" size={16}/><span>
         {v.clock.date!==v.clock.closeDate&&<b>Thuật toán gốc · </b>}{message}</span></div>
+      {!error&&ssi.length>0&&<p className="text-amber-900 mt-1 text-xs leading-5">
+        <b>Đã chuyển sang SSI · {ssi.join(", ")}.</b> Chờ xác minh giờ khớp để bật lại cảnh báo trong phiên và tín hiệu tạm tính A56, B63 cho các mã này.
+      </p>}
       {v.risk&&<p className="font-semibold text-rose-800 mt-2">Mức giảm so với mốc gốc đã chạm ngưỡng {fmt(board.limit)} đ. Dừng mua và rà soát rủi ro.</p>}
       {!!v.alerts.length&&<div className="mt-2 flex flex-wrap gap-2">
         {v.alerts.map(a=><p key={a.symbol} className={"rounded-lg bg-white px-3 py-2 "+tone(a.action==="SELL"?-1:1)}>
@@ -124,6 +178,7 @@ function Cell({label,children,className=""}){
 }
 function Row({row:r,clock,selected,onSelect,peak}) {
   const q=r.quote
+  const ssi=q?.source==="SSI"
   const net=q?.foreign
   const amount=Number.isFinite(q?.value)?q.value/1e9:null
   const a=r.alert
@@ -136,16 +191,24 @@ function Row({row:r,clock,selected,onSelect,peak}) {
     <td className="lg:pl-5 lg:pr-2 lg:py-2">
       <button type="button" aria-expanded={selected} aria-label={"Biểu đồ trong phiên "+r.symbol}
         className="text-left font-bold text-[#183e33] hover:underline" onClick={onSelect}>
-        <span className="flex items-center gap-1">{r.symbol}<ChartNoAxesCombined size={14}/></span>
+        <span className="flex flex-wrap items-center gap-1">{r.symbol}<ChartNoAxesCombined size={14}/>
+          {ssi&&<small className="text-amber-900">SSI</small>}
+        </span>
         <span className="text-[11px] font-normal text-stone-500">{r.quantity?fmt(r.quantity)+" cp":"Theo dõi mua"}</span>
       </button>
     </td>
     <Cell label="Giá / %"><b>{fmt(q?.price)}</b><span className={"block text-xs "+tone(r.change)}>{signed(r.change,"%")}</span></Cell>
     <Cell label="Giờ khớp">{time(q?.time)}
+      {ssi&&<span className="block text-[11px] text-stone-600">Giờ nhận bảng SSI<br/>{time(q.boardAt)}</span>}
       {(live||r.status)&&<span className="block lg:hidden mt-0.5">{badge}</span>}
     </Cell>
     <Cell label="GT khớp · tỷ" className="max-lg:text-left">{fmt(amount,2)}
       <span className="block text-stone-500 text-[11px]">{q?fmt(q.volume)+" cp":"—"}</span>
+      {ssi&&(Number.isFinite(q.buyVolume)||Number.isFinite(q.sellVolume))&&
+        <span className="block text-[11px]">Chủ động (cp)<br/>
+          <span className="text-emerald-800">Mua {fmt(q.buyVolume)}</span><br/>
+          <span className="text-rose-800">Bán {fmt(q.sellVolume)}</span>
+        </span>}
     </Cell>
     <Cell label="Ngoại ròng · tỷ" className={tone(net)}>
       <b>{flow(net)}</b>
@@ -173,12 +236,13 @@ export default function LivePanel({feed,select}){
           <Activity size={18}/><h3 className="font-semibold">Dòng tiền trong phiên</h3>
           <span className={"rounded-md px-2 py-1 text-xs "+(fresh?"bg-emerald-100 text-emerald-900":"bg-stone-100 text-stone-600")}>{clock.phase}</span>
         </div>
-        <p className="mt-1 text-xs text-stone-600">{date(clock.date)} · Vietcap · {count}/{v.book.rows.length} mã đang giữ có khớp</p>
+        <p className="mt-1 text-xs text-stone-600">{date(clock.date)} · {data?.source||"Vietcap"} · {count}/{v.book.rows.length} mã đang giữ có khớp</p>
       </div>
       <div className="text-sm">
         <span className="text-stone-600">VN-Index </span><b>{showing?fmt(index.price,2):"—"}</b>
         {showing&&<><b className={"ml-2 "+tone(v.ixChange)}>{signed(v.ixChange,"%")}</b>
-          <p className="mt-1 text-xs text-stone-600">{time(index.time)} · {fmt(index.up)} tăng · {fmt(index.down)} giảm</p></>}
+          <p className="mt-1 text-xs text-stone-600">{index.source==="SSI"?"Giờ nhận bảng SSI "+time(index.boardAt):
+            time(index.time)+" · "+fmt(index.up)+" tăng · "+fmt(index.down)+" giảm"}</p></>}
       </div>
       <div className="flex items-center gap-3">
         <span className="text-xs text-stone-600 text-right">{clock.poll?"Tự kiểm tra 15 giây":"Giá phiên gần nhất"}
@@ -187,6 +251,7 @@ export default function LivePanel({feed,select}){
 
       </div>
     </div>
+    <SSICheck/>
     <div className="overflow-x-auto">
       <table className="w-full text-sm block lg:table">
         <thead className="hidden lg:table-header-group bg-stone-100 text-stone-600 text-xs">
@@ -206,7 +271,7 @@ export default function LivePanel({feed,select}){
           <p><b>Cân nhắc bán</b> khi kế hoạch cuối phiên đã đề xuất giảm, giá giảm ít nhất 0,5% so với tham chiếu, khối ngoại bán ròng và giá dưới MA20 hoặc yếu hơn VN-Index.</p>
           <p><b>Cân nhắc mua lại</b> khi kế hoạch cho phép mua, giá tăng ít nhất 0,5%, không yếu hơn VN-Index, trên MA20 và MA50, khối ngoại mua ròng. Chỉ số phải tăng với số mã tăng nhiều hơn số mã giảm.</p>
           <p>Số lượng tối đa nằm trong kế hoạch cuối phiên, tính theo lô 100. Chỉ dùng tiền khả dụng đã nhập. Cập nhật số dư sau khi giao dịch. Các quy tắc tham khảo chưa được kiểm định lợi nhuận và không tự đặt lệnh.</p>
-          <p>Dữ liệu <a className="underline" href="https://trading.vietcap.com.vn/" target="_blank" rel="noreferrer">Vietcap</a> có thể trễ và khác nguồn cuối phiên. Đối chiếu bảng giá công ty chứng khoán trước khi quyết định.</p>
+          <p>Nếu <a className="underline" href="https://trading.vietcap.com.vn/" target="_blank" rel="noreferrer">Vietcap</a> gặp lỗi, bảng tự chuyển sang SSI cho các mã có dữ liệu. SSI cung cấp giá và dòng tiền lũy kế. Giờ nhận bảng khác với giờ khớp. Cảnh báo của mã liên quan tạm dừng đến khi xác minh được giờ khớp. Đối chiếu bảng giá công ty chứng khoán trước khi quyết định.</p>
         </div>
       </details>
     </div>

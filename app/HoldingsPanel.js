@@ -41,7 +41,8 @@ function Positions({book,plan,session,select,viewAdvice,edit}){
             </th>
             <td><b>{number(r.price)}</b>
               <small>{number(r.buyPrice,2)}</small>
-              {status&&<span className="wn-old" title={status+" · "+day(r.last?.date)}>{r.issue?day(r.last?.date).slice(0,5):status}</span>}
+              {r.quote?.source==="SSI"?<span className="wn-old" title={"Giờ nhận bảng SSI "+time(r.quote.boardAt)+" · Chưa xác minh giờ khớp"}>SSI</span>:
+                status&&<span className="wn-old" title={status+" · "+day(r.last?.date)}>{r.issue?day(r.last?.date).slice(0,5):status}</span>}
             </td>
             <td className="wn-value"><b>{number(r.amount)}</b>
               <small className={tone(r.dayGain)}>{r.dayGain==null?"—":(r.dayGain>0?"+":"")+number(r.dayGain)}</small></td>
@@ -152,6 +153,6 @@ export default function HoldingsPanel({board,setup,open,edit,update,onSell,Close
       <Allocation board={board} book={book} plan={plan} session={session} select={select} showPlan={()=>viewAdvice(null)}/>
     </div>
     {rules}
-    <p className="wn-foot">Giá Vietcap tự cập nhật khoảng 15 giây/lần trong phiên khi trang hiển thị. Kế hoạch dùng giá đóng cửa CafeF sau 16h. Lãi lỗ tạm tính theo giá vốn của các mã đang giữ, chưa trừ chi phí bán. Gợi ý tham khảo, không tự đặt lệnh.</p>
+    <p className="wn-foot">Bảng giá tự cập nhật khoảng 15 giây/lần trong phiên khi trang hiển thị. Nếu Vietcap gặp lỗi, ứng dụng tự chuyển sang SSI cho các mã có dữ liệu. Kế hoạch dùng giá đóng cửa CafeF sau 16h. Lãi lỗ tạm tính theo giá vốn của các mã đang giữ, chưa trừ chi phí bán. Gợi ý tham khảo, không tự đặt lệnh.</p>
   </div>;
 }

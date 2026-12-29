@@ -1,7 +1,8 @@
 "use client"
 import {useEffect,useRef,useState} from "react"
 import {intradayView,marketClock} from "./intraday.mjs"
-import {marketReader,quoteOffset} from "./marketFeed.mjs"
+import {quoteOffset} from "./marketFeed.mjs"
+import {resilientReader} from "./feedFailover.mjs"
 
 const idle={key:"",busy:true,data:null,error:false,paused:true}
 export function useMarketFeed(key,tape=false,serverOffset=0) {
@@ -13,7 +14,7 @@ export function useMarketFeed(key,tape=false,serverOffset=0) {
   useEffect(()=>{
     if(!key)return
     let request,stopped=false,next=0,phase="",misses=0
-    const readMarket=marketReader()
+    const readMarket=resilientReader()
     const run=async()=>{
       if(stopped||document.hidden||request)return
       const started=Date.now()

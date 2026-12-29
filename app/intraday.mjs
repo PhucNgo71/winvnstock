@@ -25,7 +25,7 @@ export function marketClock(now) {
 }
 
 function fresh(q,now,clock) {
-  if (!positive(q?.time)||q.date!==clock.date||!clock.active||now-q.time>90000||q.time>now+3000) return false
+  if (q?.source==="SSI"||!positive(q?.time)||q.date!==clock.date||!clock.active||now-q.time>90000||q.time>now+3000) return false
   const trade=marketClock(q.time)
   return trade.date===clock.date && trade.phase===clock.phase
 }
@@ -33,6 +33,7 @@ function fresh(q,now,clock) {
 function quoteState(q,clock,now,valid) {
   if (q?.status==="TRADING_SUSPENSION") return "Tạm ngừng"
   if (!valid) return "Chưa có khớp"
+  if (q.source==="SSI") return clock.poll&&now-q.boardAt>35000?"Bảng SSI trễ":"SSI · Chưa có giờ khớp"
   if (!clock.active) return ""
   if (!fresh(q,now,clock)) return "Giá trễ"
   if (!tradingActive(q.status)||/END|CLOSE|HALT|BREAK|AUCTION|ATO|ATC/i.test(q.session||"")) return "Chờ giao dịch"
@@ -53,8 +54,10 @@ export function intradayView(board,packet,now,previous={},paused=false) {
   const lookup=new Map((packet?.quotes||[]).map(q=>[q.symbol,q]))
   const rows=board.rows.map(r=>{
     const q=lookup.get(r.symbol)
-    const valid=q?.date===clock.date&&positive(q?.time)&&q.time<=now+3000&&
-      local(q.time).toISOString().slice(0,10)===q.date&&positive(q.price)&&positive(q.volume)&&
+    const stamp=q?.source==="SSI"
+      ? q.time===null&&positive(q.boardAt)&&q.boardAt<=packet.asOf+5000&&packet.asOf-q.boardAt<=30000
+      : positive(q?.time)&&q.time<=now+3000&&local(q.time).toISOString().slice(0,10)===q.date
+    const valid=q?.date===clock.date&&stamp&&positive(q.price)&&positive(q.volume)&&
       q.status!=="TRADING_SUSPENSION"
     const price=valid?q.price:r.price
     const date=valid?q.date:r.last?.date
@@ -99,12 +102,13 @@ export function intradayView(board,packet,now,previous={},paused=false) {
     }
     if(!units)continue
     const prior=previous[symbol]
-    const continuous=prior?.action===r.action&&prior.phase===clock.phase&&prior.date===clock.date&&
+    const source=(q.source||"Vietcap")+"/"+(index.source||"Vietcap")
+    const continuous=prior?.source===source&&prior.action===r.action&&prior.phase===clock.phase&&prior.date===clock.date&&
       prior.quantity===r.quantity&&prior.observed<=packet.asOf&&packet.asOf-prior.observed<=35000
     // Re-reading the same print never promotes a first observation.
     const confirmed=continuous&&((q.time>prior.time&&q.volume>prior.volume)||
       (prior.confirmed&&q.time===prior.time&&q.volume===prior.volume))
-    const check={action:r.action,time:q.time,volume:q.volume,phase:clock.phase,date:clock.date,
+    const check={source,action:r.action,time:q.time,volume:q.volume,phase:clock.phase,date:clock.date,
       observed:packet.asOf,quantity:r.quantity,confirmed}
     checks[symbol]=check
     row.pending=!confirmed

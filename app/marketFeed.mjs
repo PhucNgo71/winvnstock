@@ -24,12 +24,12 @@ export function marketReader(){
     if(!eligible||Date.now()>=until){
       const res=await fetch("/api/live",{...options,body:JSON.stringify({symbols})})
       if(res.ok)return res.json()
-      if(!eligible||res.status!==502||!(await res.json())?.unavailable)throw Error()
+      if(!eligible||res.status!==502||!(await res.json())?.unavailable)throw Object.assign(Error(),{status:res.status})
     }
     // The fixed basket accepts no body and returns its own original times.
     try{
       const res=await fetch("/api/market",options)
-      if(!res.ok)throw Error()
+      if(!res.ok)throw Object.assign(Error(),{status:res.status})
       const data=await res.json()
       const quotes=data?.quotes?.filter(q=>symbols.includes(q.symbol))
       if(!data?.index||!quotes?.length||!Number.isSafeInteger(data.asOf))throw Error()

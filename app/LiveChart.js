@@ -42,7 +42,7 @@ function MinuteTip({active,payload,target}) {
     <b style={{color:priceColor}}>{clock(row.time)}</b>
     <p>Giá {fmt(row.price)} đ</p><p>Khối lượng {fmt(row.volume)}</p>
     {row.marker&&<><MarkerText marker={row.marker}/>
-      <p>Đã phân loại {row.marker.classified}/{row.marker.count} lần khớp trong mẫu.</p></>}
+      <p>Đã phân loại {row.marker.classified}/{row.marker.count} bản ghi trong mẫu.</p></>}
   </div>;
 }
 
@@ -87,7 +87,7 @@ function MinuteChart({bars,markers,reference,signals}) {
   </div>;
 }
 
-function RecentTrades({tape,late}) {
+function RecentTrades({tape,late,source}) {
   if(!tape)return <p className="text-stone-600">Chưa có dữ liệu mua bán chủ động.</p>;
   const total=tape.buy+tape.sell+tape.unknown;
   const groups=[
@@ -96,8 +96,9 @@ function RecentTrades({tape,late}) {
     ["Chưa phân loại",tape.unknown,"#737e8a"]
   ];
   return <>
-    <h4 className="font-semibold text-sm text-[#183e33]">{tape.count} lần khớp gần nhất</h4>
+    <h4 className="font-semibold text-sm text-[#183e33]">{tape.count} bản ghi khớp lệnh gần nhất</h4>
     <p className="text-stone-600 mt-1">{clock(tape.start,true)} – {clock(tape.end,true)}
+      {source&&<span> · {source==="KBS"?"KBS (dự phòng)":source}</span>}
       {late&&<span className="text-amber-900"> · Dữ liệu trễ</span>}</p>
     {total>0&&<div className="flex overflow-hidden rounded-md h-3 my-3" aria-hidden="true">
       {groups.map(([label,value,color])=><span key={label} style={{width:100*value/total+"%",backgroundColor:color}}/>)}
@@ -107,15 +108,17 @@ function RecentTrades({tape,late}) {
       <dd className="text-right font-medium">{money(value)}</dd>
       <dd className="text-right text-stone-600 w-12">{total>0?fmt(100*value/total,1)+"%":"—"}</dd>
     </div>)}</dl>
-    <p className="mt-2 leading-5 text-stone-700">Mẫu gồm tối đa 100 lần khớp gần nhất, có thể chỉ bao phủ một phần của phút. Tỷ lệ tính trên tổng giá trị mẫu, kể cả phần chưa phân loại.</p>
+    <p className="mt-2 leading-5 text-stone-700">
+      {source==="KBS"&&"KBS có thể gộp nhiều lần khớp trong một bản ghi. "}
+      Mẫu gồm tối đa 100 bản ghi gần nhất, có thể chỉ bao phủ một phần của phút. Tỷ lệ tính trên tổng giá trị mẫu, kể cả phần chưa phân loại.</p>
   </>;
 }
 
 export default function LiveChart({symbol,data,busy,error,reference,now,active,expectedDate,preview}) {
   if(!data || data.symbol!==symbol)return <p role="status" className="text-sm text-stone-600">
-    {busy?"Đang tải biểu đồ "+symbol+"…":error?"Chưa kết nối được với Vietcap. Chọn nút tải lại phía trên để thử lại.":"Chưa có dữ liệu từng phút cho "+symbol+"."}
+    {busy?"Đang tải biểu đồ "+symbol+"…":error?"Chưa lấy được dữ liệu khớp lệnh. Chọn nút tải lại phía trên để thử lại.":"Chưa có dữ liệu từng phút cho "+symbol+"."}
   </p>;
-  const {date,bars,tape,markers=[]}=data;
+  const {date,bars,tape,markers=[],chartSource,tradeSource}=data;
   const latest=markers.at(-1);
   const sameDate=date===expectedDate;
   const ref=sameDate&&Number.isFinite(reference)&&reference>0?reference:null;
@@ -131,6 +134,7 @@ export default function LiveChart({symbol,data,busy,error,reference,now,active,e
     <div className="min-w-0">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h4 className="font-semibold text-sm text-[#183e33]">{symbol} · Biểu đồ 1 phút</h4>
+        {chartSource&&<span className="font-medium text-[#153a52]">{chartSource==="KBS"?"KBS (dự phòng)":chartSource}</span>}
         <span className="text-stone-600">{date.split("-").reverse().join("/")}{last&&" · "+clock(last.time)} · Giờ Việt Nam</span>
         {!sameDate&&<span className="text-amber-900">Dữ liệu khác ngày giao dịch đang theo dõi</span>}
         {last&&late(last.time)&&<span className="text-amber-900">Biểu đồ trễ</span>}
@@ -145,12 +149,12 @@ export default function LiveChart({symbol,data,busy,error,reference,now,active,e
       <div className="leading-5 text-stone-700">
         <p>{latest?<><b>Dấu gần nhất · {clock(latest.time)} · </b><MarkerText marker={latest}/></>:
           tape?"Chưa có phút đã kết thúc đủ điều kiện đánh dấu.":"Thiếu mẫu khớp lệnh để đánh dấu."}</p>
-        <p><b style={{color:sides.buy.color}}>▲ Mua chủ động</b> / <b style={{color:sides.sell.color}}>▼ Bán chủ động</b> ≥ 60% giá trị mẫu trong phút đã kết thúc, có ≥ 3 lần khớp đã phân loại. Chạm để xem.</p>
+        <p><b style={{color:sides.buy.color}}>▲ Mua chủ động</b> / <b style={{color:sides.sell.color}}>▼ Bán chủ động</b> ≥ 60% giá trị mẫu trong phút đã kết thúc, có ≥ 3 bản ghi đã phân loại. Chạm để xem.</p>
       </div></>:
         <p className="py-8 text-stone-600">Chưa có giá từng phút.</p>}
     </div>
     <div className="border-t pt-4 border-stone-200 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
-      <RecentTrades tape={tape} late={tape&&late(tape.end)}/>
+      <RecentTrades tape={tape} late={tape&&late(tape.end)} source={tradeSource}/>
     </div>
   </section>;
 }

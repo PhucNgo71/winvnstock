@@ -1,6 +1,9 @@
 import {validSymbol} from "./dailyEngine.mjs";
+import {marketClock} from "./intraday.mjs";
+import {groups} from "./strategyGroups.mjs";
 
 const base = "https://trading.vietcap.com.vn/api/";
+const kbsBase = "https://kbbuddywts.kbsec.com.vn/iis-server/investment/";
 const barLimit = 300;
 const tradeLimit = 100;
 const byteLimit = 256 * 1024;
@@ -101,12 +104,8 @@ export function normalizeTape(symbol, chart, trades, now = Date.now()) {
   return {symbol, asOf, date, bars, tape, markers};
 }
 
-async function post(path, payload, signal) {
-  const response = await fetch(base + path, {
-    method: "POST", cache: "no-store", redirect: "error", signal,
-    headers: {"Content-Type": "application/json", Accept: "application/json"},
-    body: JSON.stringify(payload),
-  });
+async function readJson(url, options) {
+  const response = await fetch(url, {...options, cache: "no-store", redirect: "error"});
   if (!response.ok || Number(response.headers.get("Content-Length")) > byteLimit) {
     await response.body?.cancel();
     throw Error("Không đọc được nguồn khớp lệnh.");
@@ -127,15 +126,84 @@ async function post(path, payload, signal) {
   return JSON.parse(text + decoder.decode());
 }
 
+function post(path, payload, signal) {
+  return readJson(base + path, {
+    method: "POST", signal,
+    headers: {"Content-Type": "application/json", Accept: "application/json"},
+    body: JSON.stringify(payload),
+  }).catch(() => null);
+}
+
+async function kbsTape(symbol, date, signal) {
+  const day = date.split("-").reverse().join("-");
+  const tradingDate = day.replaceAll("-", "/");
+  const get = path => readJson(kbsBase + path, {
+    method: "GET", signal, headers: {"x-lang":"vi", Accept:"application/json"},
+  }).catch(() => null);
+  const [minutes, history] = await Promise.all([
+    get(`stocks/${symbol}/data_1P?sdate=${day}&edate=${day}`),
+    get(`trade/history/${symbol}?page=1&limit=${tradeLimit}`),
+  ]);
+  const bars = {symbol, t:[], c:[], v:[]};
+  if (minutes?.symbol === symbol && Array.isArray(minutes.data_1P)) {
+    for (const bar of minutes.data_1P) {
+      if (typeof bar?.t !== "string" || !bar.t.startsWith(date + " ") ||
+          !/^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d$/.test(bar.t)) continue;
+      bars.t.push(Date.parse(bar.t.replace(" ", "T") + ":00+07:00") / 1000);
+      bars.c.push(bar.c); // KBS reports VND and shares.
+      bars.v.push(bar.v);
+    }
+  }
+  const trades = [];
+  if (Array.isArray(history?.data)) {
+    for (const row of history.data) {
+      // FT is the execution time. The separate t field is a feed timestamp.
+      if (row?.SB !== symbol || row.TD !== tradingDate || typeof row.FT !== "string" ||
+          !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(row.FT)) continue;
+      trades.push({
+        symbol, id:positiveInteger(row.AVO), truncTime:Date.parse(date + "T" + row.FT + "+07:00") / 1000,
+        matchPrice:row.FMP, matchVol:row.FV,
+        matchType:row.LC === "B" ? "b" : row.LC === "S" ? "s" : null,
+      });
+    }
+  }
+  return {chart:[bars], trades};
+}
+
 export async function fetchTape(symbol, requestSignal) {
   if (!validSymbol(symbol)) throw Error("Mã chứng khoán không hợp lệ.");
+  const supported = Object.hasOwn(groups, symbol);
   const timeout = AbortSignal.timeout(9500);
   const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
+  signal.throwIfAborted();
+  const primary = supported ? AbortSignal.any([signal, AbortSignal.timeout(4500)]) : signal;
   const [chart, trades] = await Promise.all([
     post("chart/OHLCChart/gap-chart", {
       timeFrame: "ONE_MINUTE", symbols: [symbol], to: Math.floor(Date.now() / 1000), countBack: barLimit,
-    }, signal).catch(() => null),
-    post("market-watch/LEData/getAll", {symbol, limit: tradeLimit, truncTime: null}, signal).catch(() => null),
+    }, primary),
+    post("market-watch/LEData/getAll", {symbol, limit: tradeLimit, truncTime: null}, primary),
   ]);
-  return normalizeTape(symbol, chart, trades);
+  requestSignal?.throwIfAborted();
+  const now = Date.now(), clock = marketClock(now);
+  const stale = time => !time || vietnamDate(time) !== clock.date || (clock.active && now - time > 120000);
+  const barTime = priceBars(symbol, chart, now).at(-1)?.time;
+  const tradeTime = tradePrints(symbol, trades, now)[0]?.time;
+  let reserve, useBars = false, useTrades = false;
+  if (supported && !signal.aborted && (stale(barTime) || stale(tradeTime))) {
+    reserve = await kbsTape(symbol, clock.date, signal);
+    requestSignal?.throwIfAborted();
+    const received = Date.now();
+    // Choose one complete sample for each component. KBS can group fills,
+    // so concatenating its records with Vietcap prints would double-count.
+    useBars = stale(barTime) &&
+      priceBars(symbol, reserve.chart, received).at(-1)?.time > (barTime ?? 0);
+    useTrades = stale(tradeTime) &&
+      tradePrints(symbol, reserve.trades, received)[0]?.time > (tradeTime ?? 0);
+  }
+  const result = normalizeTape(symbol, useBars ? reserve.chart : chart, useTrades ? reserve.trades : trades);
+  return {
+    ...result,
+    chartSource:result.bars.length ? (useBars ? "KBS" : "Vietcap") : null,
+    tradeSource:result.tape ? (useTrades ? "KBS" : "Vietcap") : null,
+  };
 }

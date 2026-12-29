@@ -37,6 +37,7 @@ export function Summary({board,feed,edit,open}){
   const intraday=clock.active&&v.indexReady&&!error
   const lastUpdate=data?.asOf
   const stale=error||(clock.active&&data&&!v.timely)
+  const source=data?.source||"Vietcap"
   return <>
     <header className="wn-title">
       <div>
@@ -44,12 +45,12 @@ export function Summary({board,feed,edit,open}){
         <span className={"wn-phase"+(intraday?" wn-active":"")}>{clock.phase}</span>
       </div>
       <span className={"wn-source"+(stale?" wn-disconnected":"")}>
-        {day(clock.date)} · Vietcap{data?.backup?" dự phòng":""}
+        {day(clock.date)} · {source}{data?.backup&&source==="Vietcap"?" dự phòng":""}
         {lastUpdate?" · "+(stale?"Lần cuối ":"Nhận lúc ")+time(lastUpdate):error?" · Chưa có bảng giá":" · Đang kết nối"}
         {clock.poll&&(stale?" · Tự thử lại":" · Mỗi 15 giây")}
       </span>
       <div className="wn-tools">
-        <button className="wn-button" title="Cập nhật giá Vietcap" aria-label="Tải giá" onClick={feed.reload} disabled={busy}><RefreshCw size={16} className={busy?"animate-spin":""}/></button>
+        <button className="wn-button" title="Cập nhật bảng giá" aria-label="Tải giá" onClick={feed.reload} disabled={busy}><RefreshCw size={16} className={busy?"animate-spin":""}/></button>
         <button className="wn-button wn-primary" onClick={edit} aria-label="Số dư & giới hạn"><SlidersHorizontal size={15}/><span>Số dư &amp; giới hạn</span></button>
       </div>
     </header>
@@ -74,7 +75,7 @@ export function Summary({board,feed,edit,open}){
         <span className="wn-market-label">VN-Index <ArrowUpRight size={16}/></span>
         <strong>{visibleIndex?number(index.price,2):"—"}</strong>
         <span className="wn-index-line"><span className={"wn-pct "+tone(visibleIndex?v.ixChange:0)}>{visibleIndex?change(v.ixChange):"—"}</span>
-          {visibleIndex?time(index.time):"Chờ chỉ số"}</span>
+          {visibleIndex?index.source==="SSI"?<span title={"Giờ nhận bảng SSI "+time(index.boardAt)}>SSI</span>:time(index.time):"Chờ chỉ số"}</span>
         {!board.market.issue&&board.market.bars.length>=20&&<span className="wn-trace-box"><IndexTrace bars={board.market.bars}/>20 phiên</span>}
       </button>
     </div>
