@@ -1,7 +1,7 @@
 "use client"
 import {useEffect,useRef,useState} from "react"
 import {intradayView,marketClock} from "./intraday.mjs"
-import {marketReader} from "./marketFeed.mjs"
+import {marketReader,quoteOffset} from "./marketFeed.mjs"
 
 const idle={key:"",busy:true,data:null,error:false,paused:true}
 export function useMarketFeed(key,tape=false,serverOffset=0) {
@@ -16,7 +16,8 @@ export function useMarketFeed(key,tape=false,serverOffset=0) {
     const readMarket=marketReader()
     const run=async()=>{
       if(stopped||document.hidden||request)return
-      const time=Date.now()+offset.current
+      const started=Date.now()
+      const time=started+offset.current
       const c=marketClock(time)
       tick(time)
       const windowKey=c.date+c.phase
@@ -41,7 +42,7 @@ export function useMarketFeed(key,tape=false,serverOffset=0) {
           // The quote API stamps the response after fetching both feeds.
           // Tape timestamps are trade times, never a wall clock.
           if(!tape){
-            const nextOffset=data.asOf-Date.now()
+            const nextOffset=quoteOffset(data.asOf,started,Date.now())
             next+=nextOffset-offset.current
             offset.current=nextOffset
           }
@@ -73,10 +74,15 @@ export function useMarketFeed(key,tape=false,serverOffset=0) {
     run()
     const handle=setInterval(run,5000)
     document.addEventListener("visibilitychange",visible)
+    window.addEventListener("online",visible)
+    const restored=event=>{if(event.persisted)visible()}
+    window.addEventListener("pageshow",restored)
     return ()=>{
       stopped=true
       clearInterval(handle)
       document.removeEventListener("visibilitychange",visible)
+      window.removeEventListener("online",visible)
+      window.removeEventListener("pageshow",restored)
       request?.abort()
     }
   },[key,tape,revision])

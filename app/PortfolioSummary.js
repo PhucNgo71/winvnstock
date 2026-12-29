@@ -35,14 +35,20 @@ export function Summary({board,feed,edit,open}){
   const visibleIndex=index?.date===clock.date
   const Trend=book.gain<0?TrendingDown:TrendingUp
   const intraday=clock.active&&v.indexReady&&!error
+  const lastUpdate=data?.asOf
+  const stale=error||(clock.active&&data&&!v.timely)
   return <>
     <header className="wn-title">
       <div>
         <h2 id="portfolio-title">Danh mục của tôi</h2>
         <span className={"wn-phase"+(intraday?" wn-active":"")}>{clock.phase}</span>
       </div>
+      <span className={"wn-source"+(stale?" wn-disconnected":"")}>
+        {day(clock.date)} · Vietcap{data?.backup?" dự phòng":""}
+        {lastUpdate?" · "+(stale?"Lần cuối ":"Nhận lúc ")+time(lastUpdate):error?" · Chưa có bảng giá":" · Đang kết nối"}
+        {clock.poll&&(stale?" · Tự thử lại":" · Mỗi 15 giây")}
+      </span>
       <div className="wn-tools">
-        <span className="wn-source">Phiên {day(clock.date)} · Vietcap {data?time(data.asOf):""}</span>
         <button className="wn-button" title="Cập nhật giá Vietcap" aria-label="Tải giá" onClick={feed.reload} disabled={busy}><RefreshCw size={16} className={busy?"animate-spin":""}/></button>
         <button className="wn-button wn-primary" onClick={edit} aria-label="Số dư & giới hạn"><SlidersHorizontal size={15}/><span>Số dư &amp; giới hạn</span></button>
       </div>

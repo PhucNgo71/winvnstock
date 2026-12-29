@@ -1,8 +1,38 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {marketReader} from "../app/marketFeed.mjs"
+import {marketReader,marketBasket,quoteOffset} from "../app/marketFeed.mjs"
 import {fetchStrategyFeed} from "../app/strategyFeed.mjs"
 import {fetchLive} from "../app/quoteSource.mjs"
+import {groups} from "../app/strategyGroups.mjs"
+import {initialAccount} from "../app/dailyEngine.mjs"
+
+test("reject overnight responses instead of rewinding the next morning's refresh clock",()=>{
+  const now=Date.parse("2026-12-29T09:37:00+07:00")
+  const night=Date.parse("2026-12-28T20:37:00+07:00")
+  assert.throws(()=>quoteOffset(night,night-400,now))
+  assert.throws(()=>quoteOffset(night,now-500,now))
+  assert.throws(()=>quoteOffset(now,now-13000,now))
+  assert.equal(quoteOffset(now+148500,now-250,now),148500)
+})
+
+test("My Holdings can recover the entire default watchlist, including the two unheld funds",async t=>{
+  const holdings=Object.keys(groups).map(symbol=>({symbol,quantity:1,price:10000}))
+  const symbols=initialAccount({holdings}).positions.map(p=>p.symbol)
+  assert.equal(symbols.length,9)
+  const paths=[]
+  const now=Date.now()
+  t.mock.method(globalThis,"fetch",async (path,opts)=>{
+    paths.push(path)
+    if(path==="/api/live")return Response.json({unavailable:true},{status:502})
+    assert.equal(opts.body,undefined)
+    return Response.json({index:{time:now-5000},quotes:marketBasket.map(symbol=>({symbol,time:now-1000})),asOf:now-500})
+  })
+  const r=await marketReader()(symbols.join(","))
+  assert.deepEqual(paths,["/api/live","/api/market"])
+  assert.deepEqual(r.quotes.map(q=>q.symbol),symbols)
+  assert.equal(r.asOf,now-500)
+  assert.equal(r.index.time,now-5000)
+})
 
 test("a whole feed failing with 400 recovers through the fixed basket only; no account or replaced clocks",async t=>{
   let now=Date.parse("2026-12-28T10:20:00+07:00")
@@ -24,13 +54,27 @@ test("a whole feed failing with 400 recovers through the fixed basket only; no a
     return Response.json(data)
   })
   const read=marketReader()
-  assert.deepEqual(await read("MBS"),{...data,quotes:data.quotes.slice(0,1)})
+  assert.deepEqual(await read("MBS"),{...data,backup:true,quotes:data.quotes.slice(0,1)})
   now+=15000
   assert.equal((await read("MBS")).asOf,data.asOf)
   await assert.rejects(read("ABC"))
   now+=120000
   await read("MBS")
   assert.deepEqual(paths,["/api/live","/api/market","/api/market","/api/live","/api/live","/api/market"])
+})
+test("a lost connection on the backup returns to the primary on the next poll",async t=>{
+  const paths=[]
+  t.mock.method(globalThis,"fetch",async path=>{
+    paths.push(path)
+    if(paths.length===1)return Response.json({unavailable:true},{status:502})
+    if(paths.length===3)throw Error("Disconnected")
+    return Response.json({index:{},quotes:[{symbol:"TCB"}],asOf:Date.now()})
+  })
+  const read=marketReader()
+  assert.equal((await read("TCB")).backup,true)
+  await assert.rejects(read("TCB"))
+  assert.equal((await read("TCB")).backup,undefined)
+  assert.deepEqual(paths,["/api/live","/api/market","/api/market","/api/live"])
 })
 test("never retry a throttle, denied or incomplete quote as a total 400 failure",async t=>{
   let code

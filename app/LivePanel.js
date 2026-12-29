@@ -92,7 +92,7 @@ export function Notice({feed,board}) {
   const {view:v,busy,data,error}=feed
   const waiting=v.rows.filter(r=>r.quantity&&r.status).map(r=>r.symbol)
   const pending=v.rows.filter(r=>r.pending).map(r=>r.symbol)
-  const message=error?"Mất kết nối với Vietcap. Tạm dừng cảnh báo và giữ giá gần nhất để đối chiếu.":
+  const message=error?"Chưa nhận được bảng giá mới từ Vietcap. Tạm dừng cảnh báo."+(v.clock.poll?" Tự thử lại mỗi 15 giây khi đang mở trang.":""):
     !data&&busy?"Đang lấy giá và khối ngoại từ Vietcap…":
     !v.clock.active?"Cảnh báo mua bán tạm nghỉ ngoài giờ khớp liên tục.":
     !v.indexReady?"VN-Index trễ hoặc thiếu dữ liệu. Tạm ngừng cảnh báo mua bán.":

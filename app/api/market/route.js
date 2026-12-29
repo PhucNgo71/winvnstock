@@ -1,5 +1,5 @@
 import {fetchLive} from "../../quoteSource.mjs"
-import {groups} from "../../strategyGroups.mjs"
+import {marketBasket} from "../../marketFeed.mjs"
 import {freshPost} from "../vietcapRequest.mjs"
 import {GET as history} from "../strategies/route"
 
@@ -19,7 +19,7 @@ export async function POST(request){
     return Response.json({error:"Invalid market request"},{status:400,headers})
   // Share a single full-universe request across tabs. Never restamp it.
   if(!last||Date.now()-last.asOf>=4000){
-    job??=fetchLive(Object.keys(groups),freshPost).finally(()=>{job=null})
+    job??=fetchLive(marketBasket,freshPost).finally(()=>{job=null})
     last=await job
   }
   return last.index&&last.quotes.length?Response.json(last,{headers}):

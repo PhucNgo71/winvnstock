@@ -40,7 +40,8 @@ body,html {background:#f3f6f7}
 .wn-title h2{font-weight:700;letter-spacing:-.8px;font-size:clamp(23px,2vw,29px);line-height:1.35}
 .wn-title .wn-tools{gap:9px}
 .wn-source,.wn-phase,.wn-metric p,.wn-index-line,.wn-table-note,.wn-daily,.wn-fine,.wn-foot,.wn-recap{font-size:12.5px;color:var(--muted)}
-.wn-source{margin-right:4px}
+.wn-source{margin-left:auto;margin-right:4px;font-variant-numeric:tabular-nums}
+.wn-source.wn-disconnected{color:#92400e;font-weight:600}
 .wn-phase{background:#e6ecef;color:#53646f;gap:6px;padding:5px 9px;border-radius:7px;font-size:12px;font-weight:600}
 .wn-phase:before,.wn-sep{content:"";width:6px;height:6px;border-radius:50%;background:#82929e}
 .wn-phase.wn-active{background:#daf6eb;color:#056752}
@@ -230,7 +231,7 @@ body:has(.wn-dialog[open]){overflow:hidden}
   .wn-tab{font-size:13px;gap:5px}
   .wn-bar nav{gap:14px}
   .wn-bar{gap:14px}
-  .wn-source{display:none}
+  .wn-source{order:3;flex-basis:100%;margin:0}
 }
 @media(max-width:805px){
   .wn-bar{height:auto;flex-wrap:wrap;padding-top:12px;gap:6px}
